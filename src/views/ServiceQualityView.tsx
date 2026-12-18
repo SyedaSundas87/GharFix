@@ -9,7 +9,7 @@ import {
 import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
-import { Capacitor } from '@capacitor/core';
+import { useVoiceInput } from '../lib/speech';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Stage = 'en_route' | 'arrived' | 'completed' | 'feedback';
@@ -565,94 +565,28 @@ function FeedbackView({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [attachedImages, setAttachedImages] = useState<File[]>([]);
   const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<any>(null);
 
   const TAGS = ['On time', 'Professional', 'Clean work', 'Good value', 'Friendly'];
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
-  // Initialize Speech Recognition
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        recognitionRef.current = new SpeechRecognition();
-        recognitionRef.current.continuous = false;
-        recognitionRef.current.interimResults = false;
-        recognitionRef.current.onresult = (event: any) => {
-          const speechTranscript = Array.from(event.results)
-            .map((result: any) => result[0].transcript)
-            .join('');
-          setTranscript(prev => prev + (prev ? ' ' : '') + speechTranscript);
-        };
-        recognitionRef.current.onerror = (event: any) => {
-          console.error('Speech recognition error:', event.error);
-          setError('Could not recognize speech. Please try again.');
-          setIsRecording(false);
-        };
-        recognitionRef.current.onend = () => {
-          setIsRecording(false);
-        };
-      }
-    }
-  }, []);
-
-  // Start/Stop Recording
-  const toggleRecording = async () => {
-    if (isRecording) {
-      if (Capacitor.isNativePlatform()) {
-        import('@capacitor-community/speech-recognition').then(({ SpeechRecognition }) => {
-          SpeechRecognition.stop().catch(console.error);
-        });
-        setIsRecording(false);
-      } else {
-        recognitionRef.current?.stop();
-      }
-    } else {
-      setIsRecording(true);
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const { SpeechRecognition } = await import('@capacitor-community/speech-recognition');
-          const perm = await SpeechRecognition.checkPermissions();
-          if (perm.speechRecognition !== 'granted') {
-            const req = await SpeechRecognition.requestPermissions();
-            if (req.speechRecognition !== 'granted') {
-              setError('Microphone permission denied.');
-              setIsRecording(false);
-              return;
-            }
-          }
-          const result = await SpeechRecognition.start({
-            language: 'en-US',
-            maxResults: 1,
-            prompt: "Recording feedback...",
-            partialResults: false,
-            popup: false,
-          });
-          if (result && result.matches && result.matches.length > 0) {
-            const speechTranscript = result.matches[0];
-            setTranscript(prev => prev + (prev ? ' ' : '') + speechTranscript);
-          }
-        } catch (err) {
-          console.error('Native speech error:', err);
-          setError('Could not recognize speech. Please try again.');
-        } finally {
-          setIsRecording(false);
-        }
-      } else {
-        if (!recognitionRef.current) {
-          setError('Speech recognition not supported in your browser.');
-          setIsRecording(false);
-          return;
-        }
-        recognitionRef.current.start();
-      }
-    }
-  };
+  const {
+    isListening: isRecording,
+    isTranscribing,
+    toggleListening: toggleRecording,
+  } = useVoiceInput({
+    language: 'english',
+    onTranscript: (speechTranscript) => {
+      setError('');
+      setTranscript(prev => prev + (prev ? ' ' : '') + speechTranscript);
+    },
+    onError: (msg) => {
+      setError(msg);
+    },
+  });
 
   // Handle Image Upload
   const handleImageUpload = (e: any) => {
@@ -883,15 +817,17 @@ function FeedbackView({
         </div>
         <div className="flex gap-2">
           <button
+            type="button"
             onClick={toggleRecording}
+            disabled={isTranscribing}
             className={`flex-1 py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all active:scale-95 ${
               isRecording
                 ? 'bg-error text-white shadow-lg shadow-error/20 animate-pulse'
                 : 'bg-secondary/10 text-secondary border border-secondary/20 hover:bg-secondary/15'
-            }`}
+            } disabled:opacity-50`}
           >
             <Mic className={`w-4 h-4 ${isRecording ? 'animate-pulse' : ''}`} />
-            {isRecording ? 'Recording...' : 'Record Voice'}
+            {isTranscribing ? 'Transcribing...' : isRecording ? 'Stop Recording' : 'Record Voice'}
           </button>
         </div>
         {transcript && (

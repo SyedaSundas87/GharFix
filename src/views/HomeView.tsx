@@ -1,11 +1,12 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Mic, Plug, Wrench, Wind, Car, Brush, Clock, Bot, Send, CheckCircle2, Sparkles, Hammer, Paintbrush, Refrigerator, Smartphone, Bug, ChefHat, Tv, ShowerHead, Wifi, Sun, Heart } from 'lucide-react';
+import { Search, Mic, Wrench, Clock, Bot, Send, CheckCircle2, Sparkles, ChevronDown, X, Grid } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { extractIntent, isPlaceholder, i18nResponses } from '../lib/intent';
+import { SERVICE_CATALOG, SERVICE_CATEGORIES, ServiceCatalogItem } from '../lib/services';
 import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
-import { Capacitor } from '@capacitor/core';
+import { useVoiceInput } from '../lib/speech';
 
 interface HomeViewProps {
   onServiceTriggered: (data: any) => void;
@@ -18,6 +19,13 @@ interface IntentState {
   city: string | null;
   area: string | null;
   detectedLanguage: AppLanguage;
+  confidence?: number;
+  priceSensitivity?: 'high' | 'medium' | 'low';
+  budgetLimitPkr?: number | null;
+  preferredDate?: string | null;
+  preferredTimeWindow?: string | null;
+  preferredSlot?: string | null;
+  urgency?: 'high' | 'normal';
 }
 
 interface ChatMessage {
@@ -29,9 +37,9 @@ interface ChatMessage {
 export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
   const [requestText, setRequestText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [isAITyping, setIsAITyping] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const [intent, setIntent] = useState<IntentState>({
     serviceType: null,
     serviceTypes: [],
@@ -46,93 +54,50 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const [showServiceDropdown, setShowServiceDropdown] = useState(false);
+  const [serviceQuery, setServiceQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [showAllServices, setShowAllServices] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowServiceDropdown(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowServiceDropdown(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isAITyping]);
 
-  // Handle Speech Recognition Setup
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        recognitionRef.current = new SpeechRecognition();
-        recognitionRef.current.continuous = false;
-        recognitionRef.current.interimResults = false;
-        
-        recognitionRef.current.onresult = (event: any) => {
-          const transcript = event.results[0][0].transcript;
-          setPendingTranscript(transcript);
-          setIsListening(false);
-          
-          const aiMsg: ChatMessage = { 
-            id: (Date.now() + 5).toString(), 
-            text: `I heard: "${transcript}"\n\nIs this correct?`, 
-            sender: 'ai' 
-          };
-          setMessages(prev => [...prev, aiMsg]);
-        };
-
-        recognitionRef.current.onerror = () => setIsListening(false);
-        recognitionRef.current.onend = () => setIsListening(false);
-      }
-    }
-  }, []);
-
-  const toggleListening = async () => {
-    if (isListening) {
-      if (Capacitor.isNativePlatform()) {
-        import('@capacitor-community/speech-recognition').then(({ SpeechRecognition }) => {
-          SpeechRecognition.stop().catch(console.error);
-        });
-        setIsListening(false);
-      } else {
-        recognitionRef.current?.stop();
-      }
-    } else {
-      setIsListening(true);
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const { SpeechRecognition } = await import('@capacitor-community/speech-recognition');
-          const perm = await SpeechRecognition.checkPermissions();
-          if (perm.speechRecognition !== 'granted') {
-            const req = await SpeechRecognition.requestPermissions();
-            if (req.speechRecognition !== 'granted') {
-              setIsListening(false);
-              return;
-            }
-          }
-          const langCode = appLanguage === 'urdu' ? 'ur-PK' : 'en-US';
-          const result = await SpeechRecognition.start({
-            language: langCode,
-            maxResults: 1,
-            prompt: "Listening...",
-            partialResults: false,
-            popup: false,
-          });
-          if (result && result.matches && result.matches.length > 0) {
-            const transcript = result.matches[0];
-            setPendingTranscript(transcript);
-            
-            const aiMsg: ChatMessage = { 
-              id: (Date.now() + 5).toString(), 
-              text: `I heard: "${transcript}"\n\nIs this correct?`, 
-              sender: 'ai' 
-            };
-            setMessages(prev => [...prev, aiMsg]);
-          }
-        } catch (err) {
-          console.error('Native speech error:', err);
-        } finally {
-          setIsListening(false);
-        }
-      } else {
-        recognitionRef.current?.start();
-      }
-    }
-  };
+  const { isListening, isTranscribing, micMode, toggleListening } = useVoiceInput({
+    language: appLanguage,
+    onTranscript: (transcript) => {
+      setMicError(null);
+      setPendingTranscript(transcript);
+      const aiMsg: ChatMessage = {
+        id: (Date.now() + 5).toString(),
+        text: `I heard: "${transcript}"\n\nIs this correct?`,
+        sender: 'ai',
+      };
+      setMessages(prev => [...prev, aiMsg]);
+    },
+    onError: (msg) => {
+      setMicError(msg);
+    },
+  });
 
   const confirmTranscript = () => {
     if (pendingTranscript) {
@@ -173,14 +138,29 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
     setMessages(updatedMessages);
     setRequestText('');
 
-    const extracted = extractIntent(text);
+    const hasSvc = !isPlaceholder(intent.serviceType) && intent.serviceTypes.length > 0;
+    const hasCity = !isPlaceholder(intent.city);
+    const hasArea = !isPlaceholder(intent.area);
+    const expectingField = !hasSvc ? undefined : !hasCity ? 'city' : !hasArea ? 'area' : undefined;
+
+    const extracted = extractIntent(text, {
+      expectingField,
+      knownCity: hasCity ? intent.city : null,
+    });
     
-    const updatedIntent = {
+    const updatedIntent: IntentState = {
       serviceType: !isPlaceholder(extracted.serviceType) ? extracted.serviceType : intent.serviceType,
       serviceTypes: extracted.serviceTypes && extracted.serviceTypes.length > 0 && !isPlaceholder(extracted.serviceTypes[0]) ? extracted.serviceTypes : intent.serviceTypes,
       city: !isPlaceholder(extracted.city) ? extracted.city : intent.city,
       area: !isPlaceholder(extracted.area) ? extracted.area : intent.area,
-      detectedLanguage: extracted.detectedLanguage || intent.detectedLanguage,
+      detectedLanguage: (extracted.detectedLanguage as AppLanguage) || intent.detectedLanguage,
+      confidence: extracted.confidence ?? intent.confidence,
+      priceSensitivity: extracted.priceSensitivity !== 'low' ? extracted.priceSensitivity : (intent.priceSensitivity || extracted.priceSensitivity),
+      budgetLimitPkr: extracted.budgetLimitPkr ?? intent.budgetLimitPkr ?? null,
+      preferredDate: extracted.preferredDate ?? intent.preferredDate ?? null,
+      preferredTimeWindow: extracted.preferredTimeWindow ?? intent.preferredTimeWindow ?? null,
+      preferredSlot: extracted.preferredSlot ?? intent.preferredSlot ?? null,
+      urgency: extracted.urgency === 'high' ? 'high' : (intent.urgency || extracted.urgency),
     };
     
     setIntent(updatedIntent);
@@ -237,6 +217,13 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
           city: finalIntent.city,
           area: finalIntent.area,
           detected_language: finalIntent.detectedLanguage,
+          confidence: finalIntent.confidence,
+          price_sensitivity: finalIntent.priceSensitivity,
+          budget_limit_pkr: finalIntent.budgetLimitPkr,
+          preferred_date: finalIntent.preferredDate,
+          preferred_time_window: finalIntent.preferredTimeWindow,
+          preferred_slot: finalIntent.preferredSlot,
+          urgency: finalIntent.urgency,
           user_email: getUserProfile()?.email || ''
         }),
       });
@@ -288,20 +275,26 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
     }
   };
 
-  const categories = [
-    { icon: Plug,          label: 'Electrician',       urdu: 'الیکٹریشن',   color: 'bg-primary/10 text-primary' },
-    { icon: Wrench,       label: 'Plumber',            urdu: 'پلمبر',        color: 'bg-secondary/10 text-secondary' },
-    { icon: Wind,         label: 'AC Repair',          urdu: 'اے سی مرمت',  color: 'bg-tertiary-container/10 text-tertiary' },
-    { icon: Hammer,       label: 'Carpenter',          urdu: 'بڑھئی',        color: 'bg-primary/10 text-primary' },
-    { icon: Paintbrush,   label: 'Painter',            urdu: 'پینٹر',        color: 'bg-secondary/10 text-secondary' },
-    { icon: Refrigerator, label: 'Fridge Repair',      urdu: 'فریج مرمت',   color: 'bg-tertiary-container/10 text-tertiary' },
-    { icon: Smartphone,   label: 'Phone Repair',       urdu: 'موبائل مرمت', color: 'bg-on-surface-variant/10 text-on-surface-variant' },
-    { icon: Bug,          label: 'Pest Control',       urdu: 'کیڑے مار',    color: 'bg-primary/10 text-primary' },
-    { icon: ChefHat,      label: 'Cook',               urdu: 'باورچی',       color: 'bg-secondary/10 text-secondary' },
-    { icon: Heart,        label: 'Nurse',              urdu: 'نرس',          color: 'bg-tertiary-container/10 text-tertiary' },
-    { icon: Car,          label: 'Car Mechanic',       urdu: 'گاڑی مستری',  color: 'bg-on-surface-variant/10 text-on-surface-variant' },
-    { icon: Sun,          label: 'Solar Installation', urdu: 'سولر پینل',   color: 'bg-primary/10 text-primary' },
-  ];
+  const featuredCategories = SERVICE_CATALOG.filter((s) => s.featured);
+  const visibleGridServices = showAllServices ? SERVICE_CATALOG : featuredCategories;
+
+  const filteredDropdownServices = SERVICE_CATALOG.filter((svc) => {
+    const matchesCat = selectedCategory === 'All' || svc.category === selectedCategory;
+    if (!matchesCat) return false;
+    const q = serviceQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      svc.label.toLowerCase().includes(q) ||
+      svc.urdu.includes(serviceQuery.trim()) ||
+      svc.category.toLowerCase().includes(q)
+    );
+  });
+
+  const handleSelectDropdownService = (svc: ServiceCatalogItem) => {
+    setShowServiceDropdown(false);
+    setServiceQuery('');
+    handleServiceRequest(svc.label);
+  };
 
   return (
     <motion.div 
@@ -381,30 +374,44 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
                 <p className="text-[10px] text-center text-on-surface-variant/60 font-medium italic">Click "Yes" to find matches for your request</p>
               </div>
             ) : (
-              <div className={`relative flex items-center bg-white rounded-2xl p-1 shadow-sm border ${isListening ? 'border-secondary ring-2 ring-secondary/20' : 'border-outline-variant/50 focus-within:ring-2 focus-within:ring-primary/20'} transition-all`}>
-                <button 
-                  onClick={toggleListening}
-                  className={`p-3 rounded-xl transition-all ${isListening ? 'bg-secondary text-white animate-pulse' : 'text-on-surface-variant hover:bg-surface-container'}`}
-                  title="Voice Input"
-                >
-                  <Mic className="w-5 h-5" />
-                </button>
-                <input 
-                  type="text" 
-                  value={requestText}
-                  onChange={(e) => setRequestText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleServiceRequest()}
-                  placeholder={isListening ? "Listening..." : "AC repair in Johar Town?"} 
-                  className="w-full bg-transparent border-none focus:ring-0 text-sm placeholder:text-on-surface-variant/50 px-2 outline-none font-medium"
-                />
-                <button 
-                  onClick={() => handleServiceRequest()}
-                  disabled={!requestText.trim() || isLoading}
-                  className="bg-primary text-white p-3 rounded-xl hover:opacity-90 active:scale-95 disabled:opacity-30 transition-all shadow-md flex items-center justify-center min-w-[48px]"
-                  title="Send Message"
-                >
-                  {isLoading ? <div className="w-5 h-5 border-2 border-white border-t-transparent animate-spin rounded-full"></div> : <Send className="w-5 h-5" />}
-                </button>
+              <div className="space-y-1.5">
+                <div className={`relative flex items-center bg-white rounded-2xl p-1 shadow-sm border ${isListening ? 'border-secondary ring-2 ring-secondary/20' : 'border-outline-variant/50 focus-within:ring-2 focus-within:ring-primary/20'} transition-all`}>
+                  <button
+                    type="button"
+                    onClick={() => { if (!isListening) setMicError(null); toggleListening(); }}
+                    disabled={isTranscribing}
+                    className={`p-3 rounded-xl transition-all ${isListening ? 'bg-secondary text-white animate-pulse' : 'text-on-surface-variant hover:bg-surface-container'} disabled:opacity-50`}
+                    title={isListening ? 'Stop Listening' : 'Voice Input'}
+                  >
+                    <Mic className="w-5 h-5" />
+                  </button>
+                  <input
+                    type="text"
+                    value={requestText}
+                    onChange={(e) => setRequestText(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleServiceRequest()}
+                    placeholder={
+                      isTranscribing
+                        ? 'Transcribing voice...'
+                        : isListening
+                        ? (micMode === 'recorder' ? 'Recording... tap mic to stop' : 'Listening...')
+                        : 'AC repair in Johar Town?'
+                    }
+                    className="w-full bg-transparent border-none focus:ring-0 text-sm placeholder:text-on-surface-variant/50 px-2 outline-none font-medium"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleServiceRequest()}
+                    disabled={!requestText.trim() || isLoading}
+                    className="bg-primary text-white p-3 rounded-xl hover:opacity-90 active:scale-95 disabled:opacity-30 transition-all shadow-md flex items-center justify-center min-w-[48px]"
+                    title="Send Message"
+                  >
+                    {isLoading ? <div className="w-5 h-5 border-2 border-white border-t-transparent animate-spin rounded-full"></div> : <Send className="w-5 h-5" />}
+                  </button>
+                </div>
+                {micError && (
+                  <p className="text-[11px] text-error font-semibold px-2">{micError}</p>
+                )}
               </div>
             )}
           </div>
@@ -435,30 +442,171 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
         </AnimatePresence>
       </section>
 
-      {/* Categories Grid */}
-      <section>
-        <div className="flex justify-between items-end mb-4 px-1">
+      {/* Categories Grid + Searchable All-Services Dropdown */}
+      <section className="space-y-4">
+        <div className="flex justify-between items-end px-1">
           <h2 className="text-xl font-bold text-primary flex items-center gap-2">
             Services <span className="text-sm font-normal text-on-surface-variant/60 font-urdu">خدمات</span>
+            <span className="text-[10px] font-black bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+              {SERVICE_CATALOG.length}
+            </span>
           </h2>
-          <button className="text-secondary text-xs font-bold hover:underline">View All</button>
+          <button
+            type="button"
+            onClick={() => setShowAllServices((v) => !v)}
+            className="text-secondary text-xs font-bold hover:underline"
+          >
+            {showAllServices ? 'Show Featured (12)' : `View All (${SERVICE_CATALOG.length})`}
+          </button>
         </div>
+
+        {/* Searchable Services Dropdown */}
+        <div ref={dropdownRef} className="relative z-30">
+          <button
+            type="button"
+            onClick={() => setShowServiceDropdown((v) => !v)}
+            aria-expanded={showServiceDropdown}
+            className={`w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-white/90 border-2 shadow-sm transition-all text-left ${
+              showServiceDropdown
+                ? 'border-primary ring-2 ring-primary/15'
+                : 'border-outline-variant/30 hover:border-primary/50'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Grid className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-on-surface truncate">
+                  {!isPlaceholder(intent.serviceType) && intent.serviceType
+                    ? `Selected: ${intent.serviceType}`
+                    : `Browse & Search All ${SERVICE_CATALOG.length} Services`}
+                </p>
+                <p className="text-[11px] text-on-surface-variant/70 truncate">
+                  Tap to search Electrician, CCTV, Geyser, Maid, Doctor, Mechanic...
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-5 h-5 text-primary shrink-0 transition-transform duration-200 ${
+                showServiceDropdown ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          <AnimatePresence>
+            {showServiceDropdown && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.15 }}
+                className="mt-2 bg-white rounded-2xl border border-outline-variant/30 shadow-2xl overflow-hidden"
+              >
+                {/* Search input inside dropdown */}
+                <div className="p-3 border-b border-outline-variant/20 bg-surface-container-lowest">
+                  <div className="flex items-center gap-2 bg-white border border-outline-variant/40 rounded-xl px-3 py-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                    <Search className="w-4 h-4 text-outline shrink-0" />
+                    <input
+                      type="text"
+                      value={serviceQuery}
+                      onChange={(e) => setServiceQuery(e.target.value)}
+                      placeholder="Search any service (e.g. CCTV, Geyser, Maid, Tiler)..."
+                      autoFocus
+                      className="w-full bg-transparent text-sm text-on-surface placeholder:text-outline/60 outline-none"
+                    />
+                    {serviceQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setServiceQuery('')}
+                        className="text-outline hover:text-on-surface"
+                        aria-label="Clear service search"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Category filter pills */}
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-2.5">
+                    {['All', ...SERVICE_CATEGORIES].map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition-all ${
+                          selectedCategory === cat
+                            ? 'bg-primary text-white shadow-sm'
+                            : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Scrollable list of services */}
+                <div className="max-h-72 overflow-y-auto divide-y divide-outline-variant/10">
+                  {filteredDropdownServices.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-outline">
+                      No matching service found for "{serviceQuery}". Try typing your request in the assistant above!
+                    </div>
+                  ) : (
+                    filteredDropdownServices.map((svc) => {
+                      const Icon = svc.icon;
+                      return (
+                        <button
+                          key={svc.id}
+                          type="button"
+                          onClick={() => handleSelectDropdownService(svc)}
+                          className="w-full flex items-center justify-between gap-3 px-4 py-3 hover:bg-primary/5 active:bg-primary/10 transition-colors text-left"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl ${svc.color} flex items-center justify-center shrink-0`}>
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-on-surface truncate">{svc.label}</p>
+                              <p className="text-[10px] text-outline truncate">
+                                {svc.urdu} · {svc.category}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-black text-primary uppercase tracking-wider shrink-0">
+                            Select →
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Service Cards Grid */}
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-6">
-          {categories.map((cat, idx) => (
-            <button 
-              key={idx} 
-              onClick={() => handleServiceRequest(cat.label)} 
-              className="glass-card rounded-2xl flex flex-col items-center justify-center gap-2 py-4 hover:bg-surface transition-colors active:scale-95 group border-white/50"
-            >
-              <div className={`w-11 h-11 rounded-full ${cat.color} flex items-center justify-center group-hover:scale-110 transition-transform`}>
-                <cat.icon className="w-5 h-5" />
-              </div>
-              <div className="text-center">
-                <p className="text-xs font-bold text-on-surface">{cat.label}</p>
-                <p className="text-[9px] text-on-surface-variant/70 mt-0.5">{cat.urdu}</p>
-              </div>
-            </button>
-          ))}
+          {visibleGridServices.map((cat) => {
+            const Icon = cat.icon;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => handleServiceRequest(cat.label)}
+                className="glass-card rounded-2xl flex flex-col items-center justify-center gap-2 py-4 hover:bg-surface transition-colors active:scale-95 group border-white/50"
+              >
+                <div className={`w-11 h-11 rounded-full ${cat.color} flex items-center justify-center group-hover:scale-110 transition-transform`}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="text-center px-1">
+                  <p className="text-xs font-bold text-on-surface leading-tight">{cat.label}</p>
+                  <p className="text-[9px] text-on-surface-variant/70 mt-0.5">{cat.urdu}</p>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
     </motion.div>

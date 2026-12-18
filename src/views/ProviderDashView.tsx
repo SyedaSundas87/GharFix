@@ -40,6 +40,18 @@ interface WF8Data {
     cancellation_rate_pct: number;
     status: string;
   };
+  demand_forecast?: {
+    current_demand_level: 'low' | 'moderate' | 'high';
+    active_city_requests_today: number;
+    next_24h_projected_jobs: number;
+    projected_earnings_pkr: number;
+    predicted_peak_windows: Array<{
+      window: string;
+      expected_requests: number;
+      surge_multiplier: number;
+      recommended_action: string;
+    }>;
+  };
   optimization_tips: string[];
 }
 
@@ -208,6 +220,39 @@ export function ProviderDashView({ appLanguage, providerId }: ProviderDashViewPr
           </p>
         </div>
       </div>
+
+      {/* Demand Forecast */}
+      {providerData.demand_forecast && (
+        <div className="glass-card rounded-[2rem] p-6 shadow-sm bg-white/80 border border-white/50 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-black text-on-surface uppercase tracking-widest">Live Demand Forecast</h3>
+            <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-primary/10 text-primary">
+              {providerData.demand_forecast.current_demand_level} demand
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-surface-container-low p-3 rounded-2xl">
+              <p className="text-[10px] font-bold text-outline uppercase">24h Projected Jobs</p>
+              <p className="text-lg font-black text-on-surface">{providerData.demand_forecast.next_24h_projected_jobs}</p>
+            </div>
+            <div className="bg-surface-container-low p-3 rounded-2xl">
+              <p className="text-[10px] font-bold text-outline uppercase">Projected Earnings</p>
+              <p className="text-lg font-black text-secondary">₨ {providerData.demand_forecast.projected_earnings_pkr.toLocaleString()}</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {providerData.demand_forecast.predicted_peak_windows.map((w, i) => (
+              <div key={i} className="flex items-center justify-between text-xs bg-surface-container-lowest p-2.5 rounded-xl border border-outline-variant/10">
+                <div>
+                  <p className="font-bold text-on-surface">{w.window}</p>
+                  <p className="text-[10px] text-on-surface-variant">{w.recommended_action}</p>
+                </div>
+                <span className="text-[10px] font-black text-primary shrink-0">{w.expected_requests} reqs</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Optimization Tips */}
       <div className="ai-gradient-border glass-card rounded-[2rem] p-6 shadow-md bg-white/95 space-y-4">

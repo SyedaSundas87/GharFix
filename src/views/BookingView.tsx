@@ -42,6 +42,28 @@ interface Receipt {
   confirmation_lines: string[];
   next_steps: string[];
   simulated_whatsapp?: string;
+  simulated_calendar_event?: {
+    uid: string;
+    title: string;
+    start_iso: string;
+    end_iso: string;
+    location: string;
+    description: string;
+    status: string;
+  };
+  scheduled_reminders?: Array<{
+    channel: string;
+    trigger: string;
+    message: string;
+    status: string;
+  }>;
+  antigravity_traces?: Array<{
+    step: number;
+    phase: string;
+    agent: string;
+    decision: string;
+    rationale: string;
+  }>;
 }
 
 function formatSlotLabel(time: string) {
@@ -410,6 +432,55 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* ── Calendar & Automated Reminders ── */}
+      {(receipt.simulated_calendar_event || (receipt.scheduled_reminders && receipt.scheduled_reminders.length > 0)) && (
+        <div className="glass-card rounded-[2rem] p-5 border border-outline-variant/30 bg-white/90 shadow-sm space-y-3">
+          <h3 className="text-[10px] font-black text-outline uppercase tracking-widest">Calendar & Automated Reminders</h3>
+          {receipt.simulated_calendar_event && (
+            <div className="bg-primary/5 border border-primary/15 rounded-2xl p-3 space-y-1">
+              <p className="text-xs font-black text-primary">{receipt.simulated_calendar_event.title}</p>
+              <p className="text-[10px] text-on-surface-variant font-medium">
+                {receipt.simulated_calendar_event.start_iso} → {receipt.simulated_calendar_event.end_iso}
+              </p>
+            </div>
+          )}
+          {receipt.scheduled_reminders && receipt.scheduled_reminders.length > 0 && (
+            <ul className="space-y-2">
+              {receipt.scheduled_reminders.map((rem, i) => (
+                <li key={i} className="flex items-start gap-2.5 text-[11px] bg-surface-container-lowest p-2.5 rounded-xl border border-outline-variant/10">
+                  <span className="px-2 py-0.5 rounded-full bg-secondary/10 text-secondary font-black text-[9px] shrink-0">
+                    {rem.channel}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-bold text-on-surface">{rem.trigger}</p>
+                    <p className="text-on-surface-variant leading-snug">{rem.message}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* ── Antigravity Reasoning Traces ── */}
+      {receipt.antigravity_traces && receipt.antigravity_traces.length > 0 && (
+        <div className="glass-card rounded-[2rem] p-5 border border-primary/20 bg-primary/5 shadow-sm space-y-3">
+          <h3 className="text-[10px] font-black text-primary uppercase tracking-widest">Google Antigravity Reasoning Trace</h3>
+          <div className="space-y-2.5">
+            {receipt.antigravity_traces.map((tr) => (
+              <div key={tr.step} className="bg-white/90 rounded-2xl p-3 border border-outline-variant/15 space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-black text-primary uppercase">Step {tr.step}: {tr.phase}</span>
+                  <span className="text-outline font-bold">{tr.agent}</span>
+                </div>
+                <p className="text-xs font-bold text-on-surface">{tr.decision}</p>
+                <p className="text-[11px] text-on-surface-variant leading-snug">{tr.rationale}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

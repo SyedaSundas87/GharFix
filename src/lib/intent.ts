@@ -9,24 +9,24 @@ export function isPlaceholder(val: string | null): boolean {
 export const i18nResponses = {
   english: {
     askService: "What service do you need? (e.g., Plumber, AC Repair, Electrician)",
-    askCity: "Which city are you located in? (e.g., Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad...)",
-    askArea: (city: string) => `Which area in ${city} are you located in?`,
+    askCity: "Which city, town, or village in Pakistan are you located in? (Any city, town, or place across Pakistan)",
+    askArea: (city: string) => `Which area, sector, or locality in ${city} are you located in?`,
     confirmService: (service: string) => `I hear you need ${service}. Is that correct?`,
     ready: "Perfect! I have all the details. Finding the best service providers for you...",
     error: "Apologies! I'm having trouble connecting. Please try again."
   },
   urdu: {
     askService: "آپ کو کون سی سروس چاہیے؟ (مثلاً پلمبر، اے سی ریپیئر، الیکٹریشن)",
-    askCity: "آپ کس شہر میں ہیں؟ (مثلاً لاہور، کراچی، اسلام آباد، راولپنڈی، فیصل آباد...)",
-    askArea: (city: string) => `آپ ${city} کے کس علاقے میں ہیں؟`,
+    askCity: "آپ پاکستان کے کس شہر، قصبے یا گاؤں میں ہیں؟ (پاکستان کی کسی بھی جگہ کا نام لکھیں)",
+    askArea: (city: string) => `آپ ${city} کے کس علاقے، محلے یا سیکٹر میں ہیں؟`,
     confirmService: (service: string) => `مجھے سمجھ آیا کہ آپ کو ${service} چاہیے۔ کیا یہ درست ہے؟`,
     ready: "بہترین! میرے پاس تمام تفصیلات ہیں۔ آپ کے لیے بہترین سروس فراہم کرنے والے تلاش کر رہا ہوں...",
     error: "معذرت! مجھے رابطہ کرنے میں مسئلہ ہو رہا ہے۔ براہ کرم دوبارہ کوشش کریں۔"
   },
   roman_urdu: {
     askService: "Aap ko konsi service chahiye? (e.g., Plumber, AC Repair, Electrician)",
-    askCity: "Aap kis shehar mein hain? (e.g., Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad...)",
-    askArea: (city: string) => `Aap ${city} ke kis area mein hain?`,
+    askCity: "Aap Pakistan ke kis shehar, qasbay ya jagah par hain? (Pakistan ka koi bhi shehar ya town likhein)",
+    askArea: (city: string) => `Aap ${city} ke kis area, mohallay ya sector mein hain?`,
     confirmService: (service: string) => `Mujhe samajh aaya ke aap ko ${service} chahiye. Kya yeh theek hai?`,
     ready: "Zabardast! Mere paas sari details hain. Aap ke liye best providers dhoond raha hoon...",
     error: "Maazrat! Connection mein masla hai. Please dobara try karein."
@@ -34,86 +34,213 @@ export const i18nResponses = {
 };
 
 // =========================
-// CITY ALIASES
+// CITY, TOWN & TEHSIL ALIASES (ALL PAKISTAN)
 // =========================
 export const cityAliases: Record<string, string[]> = {
-  // Punjab
-  Lahore:           ['lahore', 'لاہور', 'لہور', 'lhr'],
-  Rawalpindi:       ['rawalpindi', 'pindi', 'راولپنڈی', 'پنڈی', 'rwp'],
-  Faisalabad:       ['faisalabad', 'fsd', 'lyallpur', 'فیصل آباد', 'فیصلاباد', 'لائل پور'],
-  Gujranwala:       ['gujranwala', 'گوجرانوالہ', 'gwl'],
-  Multan:           ['multan', 'ملتان', 'mtn'],
-  Sialkot:          ['sialkot', 'سیالکوٹ', 'skp'],
-  Bahawalpur:       ['bahawalpur', 'بہاولپور', 'bwp'],
-  Sargodha:         ['sargodha', 'سرگودھا'],
-  Gujrat:           ['gujrat', 'گجرات'],
-  Sheikhupura:      ['sheikhupura', 'شیخوپورہ'],
-  Rahim_Yar_Khan:   ['rahim yar khan', 'ryk', 'رحیم یار خان'],
-  Jhang:            ['jhang', 'جھنگ'],
-  Kasur:            ['kasur', 'قصور'],
-  Okara:            ['okara', 'اوکاڑہ'],
-  Chiniot:          ['chiniot', 'چنیوٹ'],
-  Hafizabad:        ['hafizabad', 'حافظ آباد'],
-  Mandi_Bahauddin:  ['mandi bahauddin', 'منڈی بہاؤالدین', 'mb'],
-  Narowal:          ['narowal', 'نارووال'],
-  Vehari:           ['vehari', 'وہاڑی'],
-  Sahiwal:          ['sahiwal', 'ساہیوال'],
-  Attock:           ['attock', 'اٹک', 'campbellpur'],
-  Chakwal:          ['chakwal', 'چکوال'],
-  Khushab:          ['khushab', 'خوشاب'],
-  Pakpattan:        ['pakpattan', 'پاکپتن'],
-  Khanewal:         ['khanewal', 'خانیوال'],
-  Layyah:           ['layyah', 'لیہ'],
-  Lodhran:          ['lodhran', 'لودھراں'],
-  Muzaffargarh:     ['muzaffargarh', 'مظفرگڑھ'],
-  Rajanpur:         ['rajanpur', 'راجن پور'],
-  Bhakkar:          ['bhakkar', 'بھکر'],
-  Mianwali:         ['mianwali', 'میانوالی'],
-  Toba_Tek_Singh:   ['toba tek singh', 'tts', 'ٹوبہ ٹیک سنگھ'],
-  // Sindh
-  Karachi:          ['karachi', 'کراچی', 'کراچي', 'khi'],
-  Hyderabad:        ['hyderabad', 'حیدرآباد', 'hyd', 'hyderabad sind'],
-  Sukkur:           ['sukkur', 'سکھر'],
-  Larkana:          ['larkana', 'لاڑکانہ'],
-  Nawabshah:        ['nawabshah', 'نوابشاہ', 'shaheed benazirabad'],
-  Mirpurkhas:       ['mirpurkhas', 'میرپور خاص'],
-  Jacobabad:        ['jacobabad', 'جیکب آباد'],
-  Shikarpur:        ['shikarpur', 'شکارپور'],
-  Khairpur:         ['khairpur', 'خیرپور'],
-  Dadu:             ['dadu', 'ڈاڈو'],
-  Thatta:           ['thatta', 'ٹھٹہ'],
-  Badin:            ['badin', 'بدین'],
-  // KPK
-  Peshawar:         ['peshawar', 'پشاور', 'pew'],
-  Mardan:           ['mardan', 'مردان'],
-  Mingora:          ['mingora', 'منگورہ', 'swat'],
-  Abbottabad:       ['abbottabad', 'ایبٹ آباد', 'abt'],
-  Mansehra:         ['mansehra', 'مانسہرہ'],
-  Kohat:            ['kohat', 'کوہاٹ'],
-  Bannu:            ['bannu', 'بنوں'],
-  Dera_Ismail_Khan: ['dera ismail khan', 'dk', 'di khan', 'ڈیرہ اسماعیل خان'],
-  Swabi:            ['swabi', 'صوابی'],
-  Nowshera:         ['nowshera', 'نوشہرہ'],
-  Charsadda:        ['charsadda', 'چارسدہ'],
-  Haripur:          ['haripur', 'ہری پور'],
-  Karak:            ['karak', 'کرک'],
-  Hangu:            ['hangu', 'ہنگو'],
-  // Balochistan
-  Quetta:           ['quetta', 'کوئٹہ', 'uqt'],
-  Turbat:           ['turbat', 'تربت'],
-  Khuzdar:          ['khuzdar', 'خضدار'],
-  Gwadar:           ['gwadar', 'گوادر'],
-  Hub:              ['hub', 'ھب'],
-  Chaman:           ['chaman', 'چمن'],
-  Zhob:             ['zhob', 'ژوب'],
-  Dera_Bugti:       ['dera bugti', 'ڈیرہ بگٹی'],
-  // Azad Kashmir & GB
-  Muzaffarabad:     ['muzaffarabad', 'مظفرآباد', 'azad kashmir'],
-  Gilgit:           ['gilgit', 'گلگت'],
-  Skardu:           ['skardu', 'سکردو'],
-  Mirpur_AJK:       ['mirpur ajk', 'mirpur', 'میرپور آزاد کشمیر'],
+  // Punjab — Major Cities & Towns
+  Lahore:             ['lahore', 'لاہور', 'لہور', 'lhr'],
+  Rawalpindi:         ['rawalpindi', 'pindi', 'راولپنڈی', 'پنڈی', 'rwp'],
+  Faisalabad:         ['faisalabad', 'fsd', 'lyallpur', 'فیصل آباد', 'فیصلاباد', 'لائل پور'],
+  Gujranwala:         ['gujranwala', 'گوجرانوالہ', 'gwl'],
+  Multan:             ['multan', 'ملتان', 'mtn'],
+  Sialkot:            ['sialkot', 'سیالکوٹ', 'skp'],
+  Bahawalpur:         ['bahawalpur', 'بہاولپور', 'bwp'],
+  Sargodha:           ['sargodha', 'سرگودھا'],
+  Gujrat:             ['gujrat', 'گجرات'],
+  Sheikhupura:        ['sheikhupura', 'شیخوپورہ'],
+  Rahim_Yar_Khan:     ['rahim yar khan', 'ryk', 'رحیم یار خان'],
+  Jhang:              ['jhang', 'جھنگ'],
+  Kasur:              ['kasur', 'قصور'],
+  Okara:              ['okara', 'اوکاڑہ'],
+  Chiniot:            ['chiniot', 'چنیوٹ'],
+  Hafizabad:          ['hafizabad', 'حافظ آباد'],
+  Mandi_Bahauddin:    ['mandi bahauddin', 'منڈی بہاؤالدین'],
+  Narowal:            ['narowal', 'نارووال'],
+  Vehari:             ['vehari', 'وہاڑی'],
+  Sahiwal:            ['sahiwal', 'ساہیوال'],
+  Attock:             ['attock', 'اٹک', 'campbellpur'],
+  Chakwal:            ['chakwal', 'چکوال'],
+  Khushab:            ['khushab', 'خوشاب'],
+  Pakpattan:          ['pakpattan', 'پاکپتن'],
+  Khanewal:           ['khanewal', 'خانیوال'],
+  Layyah:             ['layyah', 'لیہ'],
+  Lodhran:            ['lodhran', 'لودھراں'],
+  Muzaffargarh:       ['muzaffargarh', 'مظفرگڑھ'],
+  Rajanpur:           ['rajanpur', 'راجن پور'],
+  Bhakkar:            ['bhakkar', 'بھکر'],
+  Mianwali:           ['mianwali', 'میانوالی'],
+  Toba_Tek_Singh:     ['toba tek singh', 'tts', 'ٹوبہ ٹیک سنگھ'],
+  Dera_Ghazi_Khan:    ['dera ghazi khan', 'dg khan', 'ڈیرہ غازی خان'],
+  Bahawalnagar:       ['bahawalnagar', 'بہاولنگر'],
+  Nankana_Sahib:      ['nankana sahib', 'nankana', 'ننکانہ صاحب'],
+  Jhelum:             ['jhelum', 'جہلم'],
+  Wah_Cantt:          ['wah cantt', 'wah', 'واہ کینٹ'],
+  Taxila:             ['taxila', 'ٹیکسلا'],
+  Murree:             ['murree', 'مری'],
+  Gujar_Khan:         ['gujar khan', 'گوجر خان'],
+  Kamoke:             ['kamoke', 'کامونکی'],
+  Wazirabad:          ['wazirabad', 'وزیرآباد'],
+  Daska:              ['daska', 'ڈسکہ'],
+  Sambrial:           ['sambrial', 'سمبڑیال'],
+  Pasrur:             ['pasrur', 'پسرور'],
+  Shakargarh:         ['shakargarh', 'شکرگڑھ'],
+  Muridke:            ['muridke', 'مریدکے'],
+  Pattoki:            ['pattoki', 'پتوکی'],
+  Chunian:            ['chunian', 'چونیاں'],
+  Dipalpur:           ['dipalpur', 'دیپالپور'],
+  Arifwala:           ['arifwala', 'عارف والا'],
+  Burewala:           ['burewala', 'بوریوالا'],
+  Mailsi:             ['mailsi', 'میلسی'],
+  Chishtian:          ['chishtian', 'چشتیاں'],
+  Haroonabad:         ['haroonabad', 'ہارون آباد'],
+  Hasilpur:           ['hasilpur', 'حاصل پور'],
+  Fort_Abbas:         ['fort abbas', 'فورٹ عباس'],
+  Sadiqabad:          ['sadiqabad', 'صادق آباد'],
+  Khanpur:            ['khanpur', 'خانپور'],
+  Liaquatpur:         ['liaquatpur', 'لیاقت پور'],
+  Ahmadpur_East:      ['ahmadpur east', 'احمد پور شرقیہ'],
+  Shujabad:           ['shujabad', 'شجاع آباد'],
+  Kot_Addu:           ['kot addu', 'کوٹ ادو'],
+  Taunsa:             ['taunsa', 'تونسہ'],
+  Jampur:             ['jampur', 'جام پور'],
+  Bhalwal:            ['bhalwal', 'بھلوال'],
+  Bhera:              ['bhera', 'بھیرہ'],
+  Jauharabad:         ['jauharabad', 'جوہرآباد'],
+  Lalamusa:           ['lalamusa', 'لالہ موسیٰ'],
+  Kharian:            ['kharian', 'کھاریاں'],
+  Sarai_Alamgir:      ['sarai alamgir', 'سرائے عالمگیر'],
+  Phalia:             ['phalia', 'پھالیہ'],
+  Malakwal:           ['malakwal', 'ملکوال'],
+  Pind_Dadan_Khan:    ['pind dadan khan', 'پنڈ دادن خان'],
+  Talagang:           ['talagang', 'تلہ گنگ'],
+  Kallar_Kahar:       ['kallar kahar', 'کلر کہار'],
+  Hassan_Abdal:       ['hassan abdal', 'حسن ابدال'],
+  Fateh_Jang:         ['fateh jang', 'فتح جنگ'],
+  Kahuta:             ['kahuta', 'کہوٹہ'],
+  Gojra:              ['gojra', 'گوجرہ'],
+  Kamalia:            ['kamalia', 'کمالیہ'],
+  Jaranwala:          ['jaranwala', 'جڑانوالہ'],
+  Samundri:           ['samundri', 'سمندری'],
+  Chichawatni:        ['chichawatni', 'چیچہ وطنی'],
+  Mian_Channu:        ['mian channu', 'میاں چنوں'],
+  Kabirwala:          ['kabirwala', 'کبیر والا'],
+  Renala_Khurd:       ['renala khurd', 'رینالہ خورد'],
+  Shorkot:            ['shorkot', 'شورکوٹ'],
+
+  // Sindh — Cities & Towns
+  Karachi:            ['karachi', 'کراچی', 'کراچي', 'khi'],
+  Hyderabad:          ['hyderabad', 'حیدرآباد', 'hyd', 'hyderabad sindh'],
+  Sukkur:             ['sukkur', 'سکھر'],
+  Larkana:            ['larkana', 'لاڑکانہ'],
+  Nawabshah:          ['nawabshah', 'نوابشاہ', 'shaheed benazirabad'],
+  Mirpurkhas:         ['mirpurkhas', 'میرپور خاص'],
+  Jacobabad:          ['jacobabad', 'جیکب آباد'],
+  Shikarpur:          ['shikarpur', 'شکارپور'],
+  Khairpur:           ['khairpur', 'خیرپور'],
+  Dadu:               ['dadu', 'دادو', 'ڈاڈو'],
+  Thatta:             ['thatta', 'ٹھٹہ'],
+  Badin:              ['badin', 'بدین'],
+  Jamshoro:           ['jamshoro', 'جامشورو'],
+  Kotri:              ['kotri', 'کوٹری'],
+  Tando_Allahyar:     ['tando allahyar', 'ٹنڈو الہیار'],
+  Tando_Adam:         ['tando adam', 'ٹنڈو آدم'],
+  Tando_Muhammad_Khan:['tando muhammad khan', 'ٹنڈو محمد خان'],
+  Sanghar:            ['sanghar', 'سانگھڑ'],
+  Shahdadpur:         ['shahdadpur', 'شہدادپور'],
+  Mirpur_Mathelo:     ['mirpur mathelo', 'میرپور ماتھیلو'],
+  Ghotki:             ['ghotki', 'گھوٹکی'],
+  Daharki:            ['daharki', 'ڈہرکی'],
+  Pano_Akil:          ['pano akil', 'پنو عاقل'],
+  Rohri:              ['rohri', 'روہڑی'],
+  Moro:               ['moro', 'مورو'],
+  Naushahro_Feroze:   ['naushahro feroze', 'نوشہرو فیروز'],
+  Kandhkot:           ['kandhkot', 'کندھ کوٹ'],
+  Kashmore:           ['kashmore', 'کشمور'],
+  Qambar:             ['qambar', 'قمبر'],
+  Shahdadkot:         ['shahdadkot', 'شہدادکوٹ'],
+  Sehwan:             ['sehwan', 'سیہون'],
+  Matiari:            ['matiari', 'مٹیاری'],
+  Hala:               ['hala', 'ہالا'],
+  Sujawal:            ['sujawal', 'سجاول'],
+  Umerkot:            ['umerkot', 'عمرکوٹ'],
+  Mithi:              ['mithi', 'مٹھی'],
+  Tharparkar:         ['tharparkar', 'تھرپارکر'],
+
+  // KPK — Cities & Towns
+  Peshawar:           ['peshawar', 'پشاور', 'pew'],
+  Mardan:             ['mardan', 'مردان'],
+  Mingora:            ['mingora', 'منگورہ', 'swat', 'سوات'],
+  Abbottabad:         ['abbottabad', 'ایبٹ آباد', 'abt'],
+  Mansehra:           ['mansehra', 'مانسہرہ'],
+  Kohat:              ['kohat', 'کوہاٹ'],
+  Bannu:              ['bannu', 'بنوں'],
+  Dera_Ismail_Khan:   ['dera ismail khan', 'di khan', 'ڈیرہ اسماعیل خان'],
+  Swabi:              ['swabi', 'صوابی'],
+  Nowshera:           ['nowshera', 'نوشہرہ'],
+  Charsadda:          ['charsadda', 'چارسدہ'],
+  Haripur:            ['haripur', 'ہری پور'],
+  Karak:              ['karak', 'کرک'],
+  Hangu:              ['hangu', 'ہنگو'],
+  Havelian:           ['havelian', 'حویلیاں'],
+  Battagram:          ['battagram', 'بٹگرام'],
+  Chitral:            ['chitral', 'چترال'],
+  Timergara:          ['timergara', 'تیمرگرہ'],
+  Dir:                ['upper dir', 'lower dir', 'دیر'],
+  Chakdara:           ['chakdara', 'چکدرہ'],
+  Batkhela:           ['batkhela', 'بٹ خیلہ'],
+  Malakand:           ['malakand', 'مالاکنڈ'],
+  Buner:              ['buner', 'بونیر'],
+  Shangla:            ['shangla', 'شانگلہ'],
+  Lakki_Marwat:       ['lakki marwat', 'لکی مروت'],
+  Tank:               ['tank', 'ٹانک'],
+  Parachinar:         ['parachinar', 'پاراچنار'],
+  Risalpur:           ['risalpur', 'رسالپور'],
+  Pabbi:              ['pabbi', 'پبی'],
+  Takht_i_Bahi:       ['takht-i-bahi', 'takht bhai', 'تخت بھائی'],
+  Shabqadar:          ['shabqadar', 'شبقدر'],
+  Topi:               ['topi', 'ٹوپی'],
+
+  // Balochistan — Cities & Towns
+  Quetta:             ['quetta', 'کوئٹہ', 'uqt'],
+  Turbat:             ['turbat', 'تربت'],
+  Khuzdar:            ['khuzdar', 'خضدار'],
+  Gwadar:             ['gwadar', 'گوادر'],
+  Hub:                ['hub chowki', 'hub city', 'حب چوکی', 'حب'],
+  Chaman:             ['chaman', 'چمن'],
+  Zhob:               ['zhob', 'ژوب'],
+  Dera_Bugti:         ['dera bugti', 'ڈیرہ بگٹی'],
+  Sibi:               ['sibi', 'سبی'],
+  Loralai:            ['loralai', 'لورالائی'],
+  Kalat:              ['kalat', 'قلات'],
+  Mastung:            ['mastung', 'مستونگ'],
+  Ziarat:             ['ziarat', 'زیارت'],
+  Pishin:             ['pishin', 'پشین'],
+  Nushki:             ['nushki', 'نوشکی'],
+  Panjgur:            ['panjgur', 'پنجگور'],
+  Pasni:              ['pasni', 'پسنی'],
+  Usta_Muhammad:      ['usta muhammad', 'اوستہ محمد'],
+  Dera_Allah_Yar:     ['dera allah yar', 'ڈیرہ اللہ یار'],
+  Kharan:             ['kharan', 'خاران'],
+  Lasbela:            ['lasbela', 'لسبیلہ'],
+
+  // Azad Kashmir & Gilgit-Baltistan
+  Muzaffarabad:       ['muzaffarabad', 'مظفرآباد', 'azad kashmir'],
+  Mirpur_AJK:         ['mirpur ajk', 'mirpur azad kashmir', 'mirpur', 'میرپور آزاد کشمیر', 'میرپور'],
+  Kotli:              ['kotli', 'کوٹلی'],
+  Bhimber:            ['bhimber', 'بھمبر'],
+  Rawalakot:          ['rawalakot', 'راولاکوٹ'],
+  Bagh:               ['bagh', 'باغ'],
+  Neelum:             ['neelum', 'athmuqam', 'نیلم'],
+  Gilgit:             ['gilgit', 'گلگت'],
+  Skardu:             ['skardu', 'سکردو'],
+  Hunza:              ['hunza', 'karimabad', 'ہنزہ'],
+  Chilas:             ['chilas', 'چلاس'],
+  Ghizer:             ['ghizer', 'gahkuch', 'غذر'],
+  Astore:             ['astore', 'استور'],
+  Khaplu:             ['khaplu', 'خپلو'],
+
   // ICT
-  Islamabad:        ['islamabad', 'اسلام آباد', 'اسلام آبا', 'isb', 'ict'],
+  Islamabad:          ['islamabad', 'اسلام آباد', 'اسلام آبا', 'isb', 'ict'],
 };
 
 // =========================
@@ -206,7 +333,20 @@ export const areaAliases: Record<string, string[]> = {
   'Satellite Town Quetta':   ['satellite town quetta', 'سیٹلائٹ ٹاؤن کوئٹہ'],
   'Cantt Quetta':            ['cantt quetta', 'quetta cantt', 'کوئٹہ کینٹ'],
   'Jinnah Town':             ['jinnah town', 'جناح ٹاؤن'],
+  // --- Islamabad Suburbs & More ---
+  'Bhara Kahu':              ['bhara kahu', 'barakahu', 'بھارہ کہو'],
+  'Tarnol':                  ['tarnol', 'ترنول'],
+  'Rawat':                   ['rawat', 'روات'],
+  'Chak Shahzad':            ['chak shahzad', 'چک شہزاد'],
+  'Ghauri Town':             ['ghauri town', 'غوری ٹاؤن'],
+  'Gulberg':                 ['gulberg', 'گلبرگ'],
+  'Cavalry Ground':          ['cavalry ground', 'کیولری گراؤنڈ'],
+  'Garden Town':             ['garden town', 'گارڈن ٹاؤن'],
+  'Shadman':                 ['shadman', 'شادمان'],
+  'Latifabad':               ['latifabad', 'لطیف آباد'],
+  'Qasimabad':               ['qasimabad', 'قاسم آباد'],
   // --- Generic / Multi-city ---
+  'Main Bazar':              ['main bazar', 'main bazaar', 'مین بازار', 'bazar'],
   'Downtown':                ['downtown', 'city center', 'city centre'],
   'Cantt':                   ['cantt', 'cantonment', 'کینٹ', 'چھاونی'],
   'DHA':                     ['dha', 'ڈی ایچ اے', 'defence', 'ڈیفنس'],
@@ -220,14 +360,14 @@ export const areaAliases: Record<string, string[]> = {
 export const serviceAliases: Record<string, string[]> = {
   // ── ORIGINAL ──
   "AC repair": [
-    "ac repair", "air conditioner", "ac kharab", "cooling", "compressor", "thanda nahi",
+    "ac", "ac technician", "ac repair", "air conditioner", "ac kharab", "cooling", "compressor", "thanda nahi",
     "ac service", "ac installation", "ac gas", "uninstallation",
     "اے سی", "ایئر کنڈیشنر", "اے سی خراب", "ٹھنڈا نہیں", "کمپریسر",
     "اے سی سروس", "اے سی مرمت", "ائیر کنڈیشنر",
   ],
   plumber: [
     "plumber", "pipe", "leak", "tap", "water", "pani", "nalka", "washroom", "toilet", "tank",
-    "پلمبر", "پائپ", "لیک", "نل", "پانی", "واش روم", "ٹوائلٹ", "ٹینک", "نلکا",
+    "پلمبر", "پائپ", "لیکیج", "پانی لیک", "نل", "پانی", "واش روم", "ٹوائلٹ", "ٹینک", "نلکا",
   ],
   electrician: [
     "electrician", "light", "switch", "wiring", "spark", "bijli", "fan", "ups", "solar panel",
@@ -551,6 +691,12 @@ function fuzzyLookup(
  *
  * A word already claimed by an exact match is skipped to avoid double-counting.
  */
+const LOCATION_STOPWORDS = new Set([
+  'main', 'chak', 'ward', 'bazar', 'bazaar', 'town', 'city', 'road', 'gali',
+  'block', 'phase', 'sector', 'colony', 'mohalla', 'village', 'cantt',
+  'near', 'from', 'with', 'need', 'want', 'here', 'area', 'place', 'home',
+]);
+
 function fuzzyLookupAll(
   normalizedInput: string,
   dict: Record<string, string[]>,
@@ -569,23 +715,32 @@ function fuzzyLookupAll(
     if (alreadyMatched.has(canonicalName)) continue;
 
     for (const alias of aliases) {
-      if (/[\u0600-\u06FF]/.test(alias) || alias.length < 4) continue;
+      // Require 5+ chars for single-word fuzzy service matching to avoid false positives like main->maid or chak->cook
+      if (/[\u0600-\u06FF]/.test(alias) || alias.length < 5) continue;
 
       const aliasWords = alias.split(/\s+/);
       const threshold = Math.max(1, Math.floor(alias.length / 4));
 
       if (aliasWords.length === 1) {
         for (let wi = 0; wi < words.length; wi++) {
-          const word = words[wi];
-          if (word.length < 3) continue;
+          const word = words[wi].replace(/[^a-z0-9]/gi, '');
+          if (word.length < 4 || LOCATION_STOPWORDS.has(word)) continue;
           const score = levenshtein(phoneticNormalize(word), phoneticNormalize(alias));
-          if (score <= threshold) {
+          if (score <= threshold && (alias.length >= 6 || score <= 1)) {
             candidates.push({ canonical: canonicalName, heard: word, score, start: wi, len: 1 });
           }
         }
       } else {
         for (let i = 0; i <= words.length - aliasWords.length; i++) {
-          const chunk = words.slice(i, i + aliasWords.length).join(' ');
+          const chunkWords = words.slice(i, i + aliasWords.length).map((w) => w.replace(/[^a-z0-9]/gi, ''));
+          if (chunkWords.some((w) => !w || LOCATION_STOPWORDS.has(w))) continue;
+          const allWordsClose = aliasWords.every((aw, idx) => {
+            const cw = chunkWords[idx];
+            const wordThreshold = aw.length <= 3 ? 0 : Math.max(1, Math.floor(aw.length / 4));
+            return levenshtein(phoneticNormalize(cw), phoneticNormalize(aw)) <= wordThreshold;
+          });
+          if (!allWordsClose) continue;
+          const chunk = chunkWords.join(' ');
           const score = levenshtein(phoneticNormalize(chunk), phoneticNormalize(alias));
           if (score <= threshold) {
             candidates.push({ canonical: canonicalName, heard: chunk, score, start: i, len: aliasWords.length });
@@ -616,15 +771,170 @@ function fuzzyLookupAll(
 // =========================
 // EXACT MATCH HELPER
 // =========================
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function inputIncludes(alias: string, normalizedInput: string, originalInput: string): boolean {
   if (/[\u0600-\u06FF]/.test(alias)) return originalInput.includes(alias);
-  return normalizedInput.includes(alias.toLowerCase());
+  const pattern = new RegExp(`(?:^|\\b)${escapeRegex(alias.toLowerCase())}(?:\\b|$)`, 'i');
+  return pattern.test(normalizedInput);
+}
+
+export interface ExtractIntentOptions {
+  expectingField?: 'service' | 'city' | 'area';
+  knownCity?: string | null;
+}
+
+const SERVICE_STRIP_REGEX = /\b(ac repair|air conditioner|plumber|electrician|carpenter|painter|tutor|teacher|beautician|generator mechanic|generator|maid|cook|chef|laundry|washing machine|fridge repair|fridge|refrigerator|microwave|oven|geyser|water dispenser|car mechanic|bike mechanic|puncture|tyre|nurse|physiotherapist|doctor|cctv|networking|wifi|router|phone repair|mobile repair|computer repair|laptop repair|pest control|fumigation|termite|mosquito|mason|tiler|welder|false ceiling|waterproofing|deep cleaning|gardener|driver|security guard|car wash|caretaker|lab test|solar installation|solar panel|interior designer|tv repair|iron repair|dishwasher|service|repair|fix|chahiye|chahye|need|want|looking for|find|urgent|asap|please|plz|bhai|ustad|kaam|kharab|kharaab)\b/gi;
+
+function toTitleCase(str: string): string {
+  return str
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((w) => (w.length > 0 ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
+function cleanLocationCandidate(raw: string, isUrduScript: boolean): string {
+  if (isUrduScript) {
+    return raw
+      .replace(/پلمبر|الیکٹریشن|اے سی|کارپینٹر|پینٹر|استاد|ٹیوشن|بیوٹیشن|نل|بجلی|لیک|پائپ|ٹھنڈا|مستری|فریج|واشنگ مشین|مکینک|نرس|ڈاکٹر|سی سی ٹی وی|کیڑے|صفائی|ماسی|باورچی|لانڈری|ٹائل|ویلڈر|راج مستری|موبائل|کمپیوٹر|سولر|جنریٹر/g, '')
+      .replace(/میں|کے|کی|کا|سے|پر|کو|ہے|ہیں|چاہیے|مجھے|ہمیں|فوری|ابھی|براہ|کرم|شہر|قصبہ|گاؤں|علاقہ/g, '')
+      .replace(/[^\u0600-\u06FFa-zA-Z0-9\s,-]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return raw
+    .replace(SERVICE_STRIP_REGEX, ' ')
+    .replace(/\b(i|we|am|from|located|live|living|in|at|near|to|for|the|a|an|my|our|city|town|village|area|place|location|shehar|qasba|jagah|mein|me|ke|ka|ki|par|pe)\b/gi, ' ')
+    .replace(/[^a-zA-Z0-9\s,-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// =========================
+// BUDGET, TIME & CONFIDENCE HELPERS
+// =========================
+function getPktDateOffset(daysOffset: number): string {
+  const pktNow = new Date(Date.now() + 5 * 60 * 60 * 1000 + daysOffset * 86400000);
+  return pktNow.toISOString().split('T')[0];
+}
+
+function extractBudgetAndPriceSensitivity(input: string): {
+  priceSensitivity: 'high' | 'medium' | 'low';
+  budgetLimitPkr: number | null;
+} {
+  const lower = input.toLowerCase();
+  let budgetLimitPkr: number | null = null;
+
+  const numPatterns = [
+    /(?:under|below|max|upto|up to|budget|rs\.?|pkr)\s*(\d{3,5})/i,
+    /(\d{3,5})\s*(?:rs|pkr|rupees|rupay|tak|se kam|ke andar|روپے)/i,
+  ];
+  for (const pat of numPatterns) {
+    const m = input.match(pat);
+    if (m && m[1]) {
+      const val = parseInt(m[1], 10);
+      if (val >= 200 && val <= 100000) {
+        budgetLimitPkr = val;
+        break;
+      }
+    }
+  }
+
+  const highSensitivityPattern =
+    /\b(sasta|sasti|cheap|cheaper|cheapest|affordable|low budget|tight budget|budget zyada nahi|zyada budget nahi|kam budget|kam pais|paisay kam|low cost|budget friendly)\b/i;
+  const urduHighSensitivity = /کم بجٹ|سستا|سستی|زیادہ پیسے نہیں|بجٹ زیادہ نہیں/;
+
+  const mediumSensitivityPattern = /\b(reasonable|munasib|munaasib|normal rate|fair price)\b/i;
+  const urduMediumSensitivity = /مناسب/;
+
+  if (budgetLimitPkr !== null || highSensitivityPattern.test(lower) || urduHighSensitivity.test(input)) {
+    return { priceSensitivity: 'high', budgetLimitPkr };
+  }
+  if (mediumSensitivityPattern.test(lower) || urduMediumSensitivity.test(input)) {
+    return { priceSensitivity: 'medium', budgetLimitPkr };
+  }
+  return { priceSensitivity: 'low', budgetLimitPkr };
+}
+
+function extractPreferredDateTime(input: string): {
+  preferredDate: string | null;
+  preferredDateLabel: string | null;
+  preferredTimeWindow: 'morning' | 'afternoon' | 'evening' | 'night' | 'asap' | null;
+  preferredSlot: string | null;
+} {
+  const lower = input.toLowerCase();
+  let preferredDate: string | null = null;
+  let preferredDateLabel: string | null = null;
+
+  if (/\b(parso|day after tomorrow)\b/i.test(lower) || /پرسوں/.test(input)) {
+    preferredDate = getPktDateOffset(2);
+    preferredDateLabel = 'Day After Tomorrow';
+  } else if (/\b(kal|tomorrow|aglay din)\b/i.test(lower) || /کل/.test(input)) {
+    preferredDate = getPktDateOffset(1);
+    preferredDateLabel = 'Tomorrow';
+  } else if (/\b(aaj|today|abhi|now|foran)\b/i.test(lower) || /آج|ابھی|فوری/.test(input)) {
+    preferredDate = getPktDateOffset(0);
+    preferredDateLabel = 'Today';
+  }
+
+  let preferredTimeWindow: 'morning' | 'afternoon' | 'evening' | 'night' | 'asap' | null = null;
+  let preferredSlot: string | null = null;
+
+  const explicitTime = input.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|bajay)\b/i);
+  if (explicitTime) {
+    let hour = parseInt(explicitTime[1], 10);
+    const mins = explicitTime[2] ? parseInt(explicitTime[2], 10) : 0;
+    const meridiem = explicitTime[3].toLowerCase();
+    if (meridiem === 'pm' && hour < 12) hour += 12;
+    if (meridiem === 'am' && hour === 12) hour = 0;
+    if (meridiem.startsWith('baj') && hour >= 1 && hour <= 7) hour += 12;
+    if (hour >= 0 && hour <= 23) {
+      preferredSlot = `${String(hour).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+      preferredTimeWindow =
+        hour < 12 ? 'morning' : hour < 16 ? 'afternoon' : hour < 20 ? 'evening' : 'night';
+    }
+  }
+
+  if (!preferredTimeWindow) {
+    if (/\b(subah|subha|morning|fajr)\b/i.test(lower) || /صبح/.test(input)) {
+      preferredTimeWindow = 'morning';
+      preferredSlot = '10:00';
+    } else if (/\b(dopehar|afternoon|noon|zuhr)\b/i.test(lower) || /دوپہر/.test(input)) {
+      preferredTimeWindow = 'afternoon';
+      preferredSlot = '14:00';
+    } else if (/\b(shaam|sham|evening|maghrib)\b/i.test(lower) || /شام/.test(input)) {
+      preferredTimeWindow = 'evening';
+      preferredSlot = '18:00';
+    } else if (/\b(raat|night|tonight)\b/i.test(lower) || /رات/.test(input)) {
+      preferredTimeWindow = 'night';
+      preferredSlot = '20:00';
+    } else if (/\b(abhi|urgent|asap|immediately|foran|emergency)\b/i.test(lower) || /ابھی|فوری|ایمرجنسی/.test(input)) {
+      preferredTimeWindow = 'asap';
+    }
+  }
+
+  return { preferredDate, preferredDateLabel, preferredTimeWindow, preferredSlot };
+}
+
+function extractUrgency(input: string): 'high' | 'normal' {
+  const lower = input.toLowerCase();
+  if (
+    /\b(urgent|emergency|foran|abhi|asap|immediately|bilkul kaam nahi|band hai|short circuit|burst|sparking|flood)\b/i.test(lower) ||
+    /فوری|ایمرجنسی|ابھی|بالکل کام نہیں/.test(input)
+  ) {
+    return 'high';
+  }
+  return 'normal';
 }
 
 // =========================
 // MAIN: extractIntent
 // =========================
-export function extractIntent(input: string) {
+export function extractIntent(input: string, options: ExtractIntentOptions = {}) {
   const normalizedInput = input.toLowerCase();
   const originalInput = input;
   const isUrduScript = /[\u0600-\u06FF]/.test(input);
@@ -647,7 +957,32 @@ export function extractIntent(input: string) {
   const serviceFuzzyHints: Array<{ heard: string; corrected: string }> = [];
 
   // ─────────────────────────────────────────
-  // CITY — Step 1: Exact match
+  // SERVICE — Step 1 & 2 FIRST so we know what words are services
+  // ─────────────────────────────────────────
+  if (options.expectingField !== 'city' && options.expectingField !== 'area') {
+    for (const [service, aliases] of Object.entries(serviceAliases)) {
+      for (const alias of aliases) {
+        if (check(alias)) {
+          if (!serviceTypes.includes(service)) serviceTypes.push(service);
+        }
+      }
+    }
+
+    if (!isUrduScript) {
+      const alreadyExact = new Set(serviceTypes);
+      const fuzzyResults = fuzzyLookupAll(normalizedInput, serviceAliases, alreadyExact);
+      for (const { matched, heard } of fuzzyResults) {
+        if (!serviceTypes.includes(matched)) {
+          serviceTypes.push(matched);
+          serviceFuzzyMatched = true;
+          serviceFuzzyHints.push({ heard, corrected: matched });
+        }
+      }
+    }
+  }
+
+  // ─────────────────────────────────────────
+  // CITY — Step 1: Exact match across 180+ Pakistani cities & towns
   // ─────────────────────────────────────────
   for (const [cityName, aliases] of Object.entries(cityAliases)) {
     for (const alias of aliases) {
@@ -659,7 +994,7 @@ export function extractIntent(input: string) {
     if (city) break;
   }
 
-  // CITY — Step 2: Fuzzy/phonetic match
+  // CITY — Step 2: Fuzzy/phonetic match (tight threshold when expecting unlisted small towns)
   if (!city && !isUrduScript) {
     const cityDictFlat: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(cityAliases)) {
@@ -667,107 +1002,133 @@ export function extractIntent(input: string) {
     }
     const result = fuzzyLookup(normalizedInput, cityDictFlat);
     if (result) {
-      city = result.matched;
-      cityFuzzyMatched = true;
-      cityHeard = result.heard;
+      // Only accept fuzzy match if phonetically equal OR edit distance <= 1 to avoid corrupting real small town names (e.g. Dinga -> Dadu)
+      const dist = levenshtein(phoneticNormalize(result.heard), phoneticNormalize(result.matched));
+      if (dist <= 1) {
+        city = result.matched;
+        cityFuzzyMatched = true;
+        cityHeard = result.heard;
+      }
+    }
+  }
+
+  // CITY — Step 3: Universal Pakistan Location Extractor (preposition phrase or direct reply)
+  if (!city && options.expectingField !== 'area') {
+    if (!isUrduScript) {
+      // Match phrases like "in Kotli Sattian", "at Chak 45", "near Dinga", "from Tandlianwala"
+      const prepMatch = originalInput.match(/\b(?:in|at|near|from)\s+([a-zA-Z0-9\s,-]{2,50})$/i);
+      if (prepMatch && prepMatch[1]) {
+        const candidate = cleanLocationCandidate(prepMatch[1], false);
+        if (candidate.length >= 2) {
+          if (candidate.includes(',')) {
+            const parts = candidate.split(',').map((p) => p.trim()).filter(Boolean);
+            if (parts.length >= 2) {
+              area = toTitleCase(parts[0]);
+              city = toTitleCase(parts[parts.length - 1]);
+            } else {
+              city = toTitleCase(parts[0]);
+            }
+          } else {
+            city = toTitleCase(candidate);
+          }
+        }
+      }
+
+      // Match Roman Urdu "<place> mein/me/ke"
+      if (!city) {
+        const romanPrep = originalInput.match(/([a-zA-Z0-9\s-]{2,40})\s+\b(?:mein|me|main)\b/i);
+        if (romanPrep && romanPrep[1]) {
+          const candidate = cleanLocationCandidate(romanPrep[1], false);
+          if (candidate.length >= 2) {
+            city = toTitleCase(candidate);
+          }
+        }
+      }
+    }
+
+    // If AI explicitly asked "Which city, town, or village?" accept ANY non-empty place name!
+    if (!city && options.expectingField === 'city') {
+      const cleaned = cleanLocationCandidate(originalInput, isUrduScript);
+      if (cleaned.length >= 2 && !/^\d+$/.test(cleaned)) {
+        if (cleaned.includes(',')) {
+          const parts = cleaned.split(',').map((p) => p.trim()).filter(Boolean);
+          if (parts.length >= 2) {
+            area = area || toTitleCase(parts[0]);
+            city = toTitleCase(parts[parts.length - 1]);
+          } else {
+            city = isUrduScript ? parts[0] : toTitleCase(parts[0]);
+          }
+        } else {
+          city = isUrduScript ? cleaned : toTitleCase(cleaned);
+        }
+      }
     }
   }
 
   // ─────────────────────────────────────────
   // AREA — Step 1: Exact match
   // ─────────────────────────────────────────
-  for (const [areaName, aliases] of Object.entries(areaAliases)) {
-    for (const alias of aliases) {
-      if (check(alias)) {
-        area = areaName;
-        break;
+  if (!area) {
+    for (const [areaName, aliases] of Object.entries(areaAliases)) {
+      for (const alias of aliases) {
+        if (check(alias)) {
+          area = areaName;
+          break;
+        }
       }
+      if (area) break;
     }
-    if (area) break;
   }
 
-  // AREA — Step 2: Fuzzy/phonetic match (now enabled for all Latin-script inputs,
-  // not just when exact match failed — exact already short-circuits above)
-  if (!area && !isUrduScript) {
+  // AREA — Step 2: Fuzzy/phonetic match
+  if (!area && !isUrduScript && options.expectingField !== 'city') {
     const result = fuzzyLookup(normalizedInput, areaAliases);
     if (result) {
-      area = result.matched;
-      areaFuzzyMatched = true;
-      areaHeard = result.heard;
+      const dist = levenshtein(phoneticNormalize(result.heard), phoneticNormalize(result.matched));
+      if (dist <= 1) {
+        area = result.matched;
+        areaFuzzyMatched = true;
+        areaHeard = result.heard;
+      }
     }
   }
 
-  // AREA — Step 3: Fallback text extraction (if city known but area still missing)
-  if (!area && city) {
-    const urduFillerWords = ['میں', 'کے', 'کی', 'کا', 'سے', 'پر', 'کو', 'ہے', 'ہیں', 'چاہیے', 'مجھے', 'ہمیں', 'فوری', 'ابھی', 'براہ', 'کرم'];
+  // AREA — Step 3: Fallback text extraction (if city known or AI asked for area)
+  const effectiveCity = city || options.knownCity || null;
+  if (!area && (effectiveCity || options.expectingField === 'area')) {
     if (isUrduScript) {
-      const cityKey = Object.keys(cityAliases).find(k => k.replace(/_/g, ' ') === city);
-      const cityUrduAliases = cityKey ? cityAliases[cityKey] : [];
       let fallback = originalInput;
-      for (const alias of cityUrduAliases) fallback = fallback.replace(alias, '');
-      fallback = fallback
-        .replace(/پلمبر|الیکٹریشن|اے سی|کارپینٹر|پینٹر|استاد|ٹیوشن|بیوٹیشن|نل|بجلی|لیک|پائپ|ٹھنڈا|مستری|فریج|واشنگ مشین|مکینک|نرس|ڈاکٹر|سی سی ٹی وی|کیڑے|صفائی|ماسی|باورچی|لانڈری|ٹائل|ویلڈر|راج مستری|موبائل|کمپیوٹر|سولر|جنریٹر/g, '')
-        .replace(new RegExp(urduFillerWords.join('|'), 'g'), '')
-        .replace(/[^\u0600-\u06FFa-zA-Z0-9\s-]/g, '')
-        .trim();
-      if (fallback.length > 1) area = fallback;
+      if (effectiveCity) {
+        const cityKey = Object.keys(cityAliases).find(k => k.replace(/_/g, ' ') === effectiveCity);
+        const cityUrduAliases = cityKey ? cityAliases[cityKey] : [effectiveCity];
+        for (const alias of cityUrduAliases) fallback = fallback.replace(alias, '');
+      }
+      fallback = cleanLocationCandidate(fallback, true);
+      if (fallback.length >= 2) area = fallback;
     } else {
-      let fallback = normalizedInput
-        .replace(city.toLowerCase(), '')
-        .replace(/ac repair|plumber|electrician|carpenter|painter|tutor|beautician|generator mechanic|maid|cook|laundry|washing machine|fridge|refrigerator|microwave|oven|geyser|water dispenser|car mechanic|bike mechanic|puncture|tyre|nurse|physiotherapist|doctor|cctv|networking|wifi|router|phone repair|mobile repair|pest control|fumigation|termite|mosquito|mason|tiler|welder|false ceiling|waterproofing|deep cleaning|gardener|driver|security guard|car wash|caretaker|lab test|computer repair|solar|interior designer|tv repair|iron repair|dishwasher/g, '')
-        .replace(/main|mein|near|chahiye|chahye|urgent|asap|in|at|the|a|an/g, '')
-        .replace(/[^a-z0-9\s\u0600-\u06FF-]/g, '')
-        .trim();
-      if (fallback.length > 2 && !/^\d+$/.test(fallback)) area = fallback;
+      let fallback = originalInput;
+      if (effectiveCity) {
+        fallback = fallback.replace(new RegExp(escapeRegex(effectiveCity), 'gi'), ' ');
+      }
+      fallback = cleanLocationCandidate(fallback, false);
+      if (fallback.length >= 2 && (!/^\d+$/.test(fallback) || options.expectingField === 'area')) {
+        area = fallback;
+      }
     }
   }
 
-  // AREA — Step 4: Input might just be the area name after city
-  if (!area && city) {
-    const cityKey = Object.keys(cityAliases).find(k => k.replace(/_/g, ' ') === city) || city;
-    const cityLower = city.toLowerCase();
-    let inputWithoutCity = isUrduScript
-      ? originalInput.replace(new RegExp((cityAliases[cityKey] || []).join('|'), 'g'), '').trim()
-      : normalizedInput.replace(cityLower, '').trim();
-    if (inputWithoutCity.length > 0 && inputWithoutCity.length <= 50) {
-      const cleaned = isUrduScript
-        ? inputWithoutCity.replace(/میں|کے|کی|کا|سے|پر|چاہیے|ہے/g, '').trim()
-        : inputWithoutCity
-            .replace(/main|mein|near|in|at|the|a|an|chahiye|chahye|sector|block|phase|road/g, '')
-            .replace(/[^a-z0-9\s\u0600-\u06FF-]/g, '')
-            .trim();
-      if (cleaned.length > 1) area = cleaned;
+  // AREA — Step 4: If user explicitly answered an area prompt, accept short/numeric sectors too (e.g. "G9", "Ward 4", "All")
+  if (!area && options.expectingField === 'area') {
+    const trimmed = originalInput.replace(/[^\u0600-\u06FFa-zA-Z0-9\s,-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (trimmed.length >= 2 && trimmed.length <= 60) {
+      area = trimmed;
     }
   }
 
   // AREA — Step 5: Capitalize for Latin script
   if (area && !isPlaceholder(area) && !isUrduScript) {
-    if (!/^[A-Z0-9-]+$/.test(area))
-      area = area.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-  }
-
-  // ─────────────────────────────────────────
-  // SERVICE — Step 1: Exact match (find ALL)
-  // ─────────────────────────────────────────
-  for (const [service, aliases] of Object.entries(serviceAliases)) {
-    for (const alias of aliases) {
-      if (check(alias)) {
-        if (!serviceTypes.includes(service)) serviceTypes.push(service);
-      }
-    }
-  }
-
-  // SERVICE — Step 2: Fuzzy match for ALL remaining services not yet found.
-  // Uses fuzzyLookupAll so "plummer and ac repare" → both plumber + AC repair.
-  if (!isUrduScript) {
-    const alreadyExact = new Set(serviceTypes);
-    const fuzzyResults = fuzzyLookupAll(normalizedInput, serviceAliases, alreadyExact);
-    for (const { matched, heard } of fuzzyResults) {
-      if (!serviceTypes.includes(matched)) {
-        serviceTypes.push(matched);
-        serviceFuzzyMatched = true;
-        serviceFuzzyHints.push({ heard, corrected: matched });
-      }
+    if (!/^[A-Z0-9-]+$/.test(area)) {
+      area = toTitleCase(area);
     }
   }
 
@@ -790,6 +1151,46 @@ export function extractIntent(input: string) {
     area:    detectedLanguage === 'urdu' ? '[علاقہ درج کریں]': '[Specify Area]',
   };
 
+  // ─────────────────────────────────────────
+  // BUDGET, TIME, URGENCY & CONFIDENCE
+  // ─────────────────────────────────────────
+  const { priceSensitivity, budgetLimitPkr } = extractBudgetAndPriceSensitivity(originalInput);
+  const { preferredDate, preferredDateLabel, preferredTimeWindow, preferredSlot } =
+    extractPreferredDateTime(originalInput);
+  const urgency = extractUrgency(originalInput);
+
+  let confidence = 0;
+  if (serviceTypes.length > 0) {
+    confidence += serviceFuzzyMatched ? 25 : 40;
+  }
+  if (city) {
+    confidence += cityFuzzyMatched ? 20 : 30;
+  }
+  if (area) {
+    confidence += areaFuzzyMatched ? 20 : 30;
+  }
+  if (serviceFuzzyHints.length > 1) {
+    confidence = Math.max(0, confidence - 5 * (serviceFuzzyHints.length - 1));
+  }
+  confidence = Math.min(100, Math.max(0, confidence));
+
+  const confidenceLevel: 'high' | 'medium' | 'low' =
+    confidence >= 80 ? 'high' : confidence >= 55 ? 'medium' : 'low';
+
+  const hasFuzzy = serviceFuzzyMatched || cityFuzzyMatched || areaFuzzyMatched;
+  const needsConfirmation = confidence < 75 || (hasFuzzy && serviceTypes.length > 0);
+
+  let confirmationQuestion: string | null = null;
+  if (needsConfirmation) {
+    if (serviceTypes.length > 0) {
+      confirmationQuestion = i18nResponses[detectedLanguage as keyof typeof i18nResponses].confirmService(
+        serviceTypes[0]
+      );
+    } else {
+      confirmationQuestion = i18nResponses[detectedLanguage as keyof typeof i18nResponses].askService;
+    }
+  }
+
   return {
     // Core fields (unchanged contract)
     serviceType:  serviceTypes.length > 0 ? serviceTypes[0] : fallbacks.service,
@@ -798,6 +1199,19 @@ export function extractIntent(input: string) {
     area:         area  || fallbacks.area,
     detectedLanguage,
     isComplete:   !!(serviceTypes.length > 0 && city && area),
+
+    // Phase 1 Challenge 2 fields: confidence, budget/price sensitivity, preferred date/time, urgency
+    confidence,
+    confidenceLevel,
+    needsConfirmation,
+    confirmationQuestion,
+    priceSensitivity,
+    budgetLimitPkr,
+    preferredDate,
+    preferredDateLabel,
+    preferredTimeWindow,
+    preferredSlot,
+    urgency,
 
     // Fuzzy match metadata — use in UI to show "Did you mean X?" corrections
 

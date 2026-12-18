@@ -34,6 +34,16 @@ export interface ProviderCardData {
   badges: string[];
   cta: string;
   availability_slots: string[];
+  tools?: string[];
+  certifications?: string[];
+  experience_years?: number;
+  complexity_match?: {
+    job_complexity: 'basic' | 'intermediate' | 'complex';
+    fit: string;
+    matched_tools: string[];
+    matched_certifications: string[];
+    min_experience_years: number;
+  };
 }
 
 export interface MatchViewData {
@@ -51,6 +61,13 @@ export interface MatchViewData {
   alternative_cards: ProviderCardData[];
   nearby_areas?: string[]; // Nearby area suggestions for no-match fallback
   no_match_reason?: string; // Reason why no providers found
+  antigravity_traces?: Array<{
+    step: number;
+    phase: string;
+    agent: string;
+    decision: string;
+    rationale: string;
+  }>;
 }
 
 // ── NEARBY AREAS DATABASE ──
@@ -271,6 +288,10 @@ export function transformMatchData(backendResponse: any): MatchViewData {
     badges: Array.isArray(p.badges) ? p.badges : [],
     cta: 'Select Provider',
     availability_slots: Array.isArray(p.availability_slots) ? p.availability_slots : [],
+    tools: Array.isArray(p.tools) ? p.tools : undefined,
+    certifications: Array.isArray(p.certifications) ? p.certifications : undefined,
+    experience_years: typeof p.experience_years === 'number' ? p.experience_years : undefined,
+    complexity_match: p.complexity_match || undefined,
   });
 
   // Mapping providers
@@ -345,5 +366,6 @@ export function transformMatchData(backendResponse: any): MatchViewData {
     alternative_cards: alternativeCards.sort((a, b) => b.computed_score - a.computed_score),
     nearby_areas: nearbyAreas,
     no_match_reason: noMatchReason,
+    antigravity_traces: Array.isArray(result.antigravity_traces) ? result.antigravity_traces : undefined,
   };
 }

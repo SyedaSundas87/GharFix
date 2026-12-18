@@ -1,6 +1,13 @@
 node_modules/
 build/
 dist/
+dist - Copy/
+android - Copy/
+ios - Copy/
+capacitor.config - Copy.ts
+*.tmp
+*.zip
+*.apk
 coverage/
 .DS_Store
 *.log

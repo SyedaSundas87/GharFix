@@ -5,7 +5,7 @@ import { extractIntent, isPlaceholder, i18nResponses } from '../lib/intent';
 import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
-import { Capacitor } from '@capacitor/core';
+import { useVoiceInput } from '../lib/speech';
 
 interface Message {
   id: string;
@@ -20,6 +20,13 @@ interface IntentState {
   city: string | null;
   area: string | null;
   detectedLanguage: AppLanguage;
+  confidence?: number;
+  priceSensitivity?: 'high' | 'medium' | 'low';
+  budgetLimitPkr?: number | null;
+  preferredDate?: string | null;
+  preferredTimeWindow?: string | null;
+  preferredSlot?: string | null;
+  urgency?: 'high' | 'normal';
 }
 
 interface ChatViewProps {
@@ -39,7 +46,7 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
     },
   ]);
   const [inputText, setInputText] = useState('');
-  const [isListening, setIsListening] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const [isAITyping, setIsAITyping] = useState(false);
   const [pendingService, setPendingService] = useState<string | null>(null);
   const [intent, setIntent] = useState<IntentState>({
@@ -58,7 +65,6 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
   const responses = i18nResponses[lang];
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
     scrollToBottom();
@@ -68,77 +74,16 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // Speech Recognition Setup
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        recognitionRef.current = new SpeechRecognition();
-        recognitionRef.current.continuous = false;
-        recognitionRef.current.interimResults = false;
-        
-        recognitionRef.current.onresult = (event: any) => {
-          const transcript = event.results[0][0].transcript;
-          setInputText(transcript);
-          setIsListening(false);
-        };
-
-        recognitionRef.current.onerror = (event: any) => {
-          console.error('Speech recognition error:', event.error);
-          setIsListening(false);
-        };
-
-        recognitionRef.current.onend = () => {
-          setIsListening(false);
-        };
-      }
-    }
-  }, []);
-
-  const toggleListening = async () => {
-    if (isListening) {
-      if (Capacitor.isNativePlatform()) {
-        import('@capacitor-community/speech-recognition').then(({ SpeechRecognition }) => {
-          SpeechRecognition.stop().catch(console.error);
-        });
-        setIsListening(false);
-      } else {
-        recognitionRef.current?.stop();
-      }
-    } else {
-      setIsListening(true);
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const { SpeechRecognition } = await import('@capacitor-community/speech-recognition');
-          const perm = await SpeechRecognition.checkPermissions();
-          if (perm.speechRecognition !== 'granted') {
-            const req = await SpeechRecognition.requestPermissions();
-            if (req.speechRecognition !== 'granted') {
-              setIsListening(false);
-              return;
-            }
-          }
-          const langCode = appLanguage === 'urdu' ? 'ur-PK' : 'en-US';
-          const result = await SpeechRecognition.start({
-            language: langCode,
-            maxResults: 1,
-            prompt: "Listening...",
-            partialResults: false,
-            popup: false,
-          });
-          if (result && result.matches && result.matches.length > 0) {
-            setInputText(result.matches[0]);
-          }
-        } catch (err) {
-          console.error('Native speech error:', err);
-        } finally {
-          setIsListening(false);
-        }
-      } else {
-        recognitionRef.current?.start();
-      }
-    }
-  };
+  const { isListening, isTranscribing, micMode, toggleListening } = useVoiceInput({
+    language: appLanguage,
+    onTranscript: (transcript) => {
+      setMicError(null);
+      setInputText(transcript);
+    },
+    onError: (msg) => {
+      setMicError(msg);
+    },
+  });
 
   const handleSendMessage = async (text?: string) => {
     const messageText = text || inputText;
@@ -160,7 +105,15 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
       let shouldCallWebhook = false;
       let nextIntent = { ...intent };
 
-      const extracted = extractIntent(messageText);
+      const hasSvc = !isPlaceholder(intent.serviceType) && intent.serviceTypes.length > 0;
+      const hasCity = !isPlaceholder(intent.city);
+      const hasArea = !isPlaceholder(intent.area);
+      const expectingField = pendingService || !hasSvc ? undefined : !hasCity ? 'city' : !hasArea ? 'area' : undefined;
+
+      const extracted = extractIntent(messageText, {
+        expectingField,
+        knownCity: hasCity ? intent.city : null,
+      });
       const lang = extracted.detectedLanguage || intent.detectedLanguage;
       const responses = i18nResponses[lang];
 
@@ -205,11 +158,24 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
           serviceTypes: extracted.serviceTypes.length > 0 && !isPlaceholder(extracted.serviceTypes[0]) ? extracted.serviceTypes : intent.serviceTypes,
           city: (!isPlaceholder(extracted.city) ? extracted.city : null) || intent.city,
           area: (!isPlaceholder(extracted.area) ? extracted.area : null) || intent.area,
-          detectedLanguage: extracted.detectedLanguage || intent.detectedLanguage,
+          detectedLanguage: (extracted.detectedLanguage as AppLanguage) || intent.detectedLanguage,
+          confidence: extracted.confidence ?? intent.confidence,
+          priceSensitivity: extracted.priceSensitivity !== 'low' ? extracted.priceSensitivity : (intent.priceSensitivity || extracted.priceSensitivity),
+          budgetLimitPkr: extracted.budgetLimitPkr ?? intent.budgetLimitPkr ?? null,
+          preferredDate: extracted.preferredDate ?? intent.preferredDate ?? null,
+          preferredTimeWindow: extracted.preferredTimeWindow ?? intent.preferredTimeWindow ?? null,
+          preferredSlot: extracted.preferredSlot ?? intent.preferredSlot ?? null,
+          urgency: extracted.urgency === 'high' ? 'high' : (intent.urgency || extracted.urgency),
         };
 
-        // If we just found a NEW service type, ask for confirmation
+        // If we just found a NEW service type, ask for confirmation (while preserving any extracted city/area)
         if (intent.serviceTypes.length === 0 && updatedIntent.serviceTypes.length > 0 && !isPlaceholder(updatedIntent.serviceTypes[0])) {
+          setIntent(prev => ({
+            ...prev,
+            city: updatedIntent.city || prev.city,
+            area: updatedIntent.area || prev.area,
+            detectedLanguage: updatedIntent.detectedLanguage || prev.detectedLanguage,
+          }));
           setPendingService(updatedIntent.serviceTypes[0]);
           aiResponseText = responses.confirmService(updatedIntent.serviceTypes[0]);
         } 
@@ -260,6 +226,13 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
           city: finalIntent.city,
           area: finalIntent.area,
           language: finalIntent.detectedLanguage,
+          confidence: finalIntent.confidence,
+          price_sensitivity: finalIntent.priceSensitivity,
+          budget_limit_pkr: finalIntent.budgetLimitPkr,
+          preferred_date: finalIntent.preferredDate,
+          preferred_time_window: finalIntent.preferredTimeWindow,
+          preferred_slot: finalIntent.preferredSlot,
+          urgency: finalIntent.urgency,
           source: 'chat',
           user_email: getUserProfile()?.email || ''
         }),
@@ -441,30 +414,43 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
           )}
         </AnimatePresence>
 
-        <div className="flex items-center gap-2 max-w-4xl mx-auto">
-          <div className="flex-grow glass-card rounded-2xl border border-outline-variant/40 shadow-xl p-1.5 flex items-center bg-white/95">
-             <button 
-              onClick={toggleListening}
-              className={`p-3 rounded-xl transition-all ${isListening ? 'bg-secondary text-white scale-110 shadow-lg' : 'bg-surface-container-low text-outline hover:text-primary hover:bg-primary/5'}`}
-            >
-              <Mic className={`w-5 h-5 ${isListening ? 'animate-pulse' : ''}`} />
-            </button>
-            <input 
-              type="text" 
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-              placeholder={isListening ? "Listening..." : responses.askService} 
-              className="w-full bg-transparent border-none focus:ring-0 text-sm placeholder:text-on-surface-variant/50 px-2 outline-none font-medium"
-            />
-            <button 
-              onClick={() => handleSendMessage()}
-              disabled={!inputText.trim() || isAITyping}
-              className="bg-primary text-white p-3 rounded-xl hover:opacity-90 active:scale-95 disabled:opacity-30 transition-all shadow-md flex items-center justify-center min-w-[48px]"
-            >
-              {isAITyping ? <div className="w-5 h-5 border-2 border-white border-t-transparent animate-spin rounded-full"></div> : <Send className="w-5 h-5" />}
-            </button>
+        <div className="flex flex-col gap-1.5 max-w-4xl mx-auto">
+          <div className="flex items-center gap-2">
+            <div className="flex-grow glass-card rounded-2xl border border-outline-variant/40 shadow-xl p-1.5 flex items-center bg-white/95">
+              <button
+                type="button"
+                onClick={() => { if (!isListening) setMicError(null); toggleListening(); }}
+                disabled={isTranscribing}
+                className={`p-3 rounded-xl transition-all ${isListening ? 'bg-secondary text-white scale-110 shadow-lg' : 'bg-surface-container-low text-outline hover:text-primary hover:bg-primary/5'} disabled:opacity-50`}
+                title={isListening ? 'Stop Listening' : 'Voice Input'}
+              >
+                <Mic className={`w-5 h-5 ${isListening ? 'animate-pulse' : ''}`} />
+              </button>
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+                placeholder={
+                  isTranscribing
+                    ? 'Transcribing voice...'
+                    : isListening
+                    ? (micMode === 'recorder' ? 'Recording... tap mic to stop' : 'Listening...')
+                    : responses.askService
+                }
+                className="w-full bg-transparent border-none focus:ring-0 text-sm placeholder:text-on-surface-variant/50 px-2 outline-none font-medium"
+              />
+              <button
+                type="button"
+                onClick={() => handleSendMessage()}
+                disabled={!inputText.trim() || isAITyping}
+                className="bg-primary text-white p-3 rounded-xl hover:opacity-90 active:scale-95 disabled:opacity-30 transition-all shadow-md flex items-center justify-center min-w-[48px]"
+              >
+                {isAITyping ? <div className="w-5 h-5 border-2 border-white border-t-transparent animate-spin rounded-full"></div> : <Send className="w-5 h-5" />}
+              </button>
+            </div>
           </div>
+          {micError && <p className="text-[11px] text-error font-semibold px-2">{micError}</p>}
         </div>
       </div>
     </div>

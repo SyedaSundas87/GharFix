@@ -130,6 +130,34 @@ function ProviderCard({ provider, isSelectedSlot, onSelectSlot, onBook, isTopMat
         </div>
       )}
 
+      {/* Tools, Certifications & Job Complexity Match */}
+      {provider.complexity_match && (
+        <div className="mb-4 p-3 rounded-2xl bg-surface-container-lowest border border-outline-variant/10 space-y-2">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-black uppercase tracking-wider text-outline">
+              {provider.complexity_match.job_complexity} Job Fit
+            </span>
+            <span className="font-black text-secondary">
+              {provider.complexity_match.fit} · {provider.experience_years || 2}+ yrs exp
+            </span>
+          </div>
+          {(provider.certifications?.length || 0) > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {provider.certifications!.map((cert) => (
+                <span key={cert} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-secondary/10 text-secondary border border-secondary/20">
+                  {cert}
+                </span>
+              ))}
+            </div>
+          )}
+          {(provider.tools?.length || 0) > 0 && (
+            <p className="text-[10px] text-on-surface-variant">
+              <span className="font-bold">Tools:</span> {provider.tools!.slice(0, 4).join(', ')}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Score Breakdown */}
       {provider.score_breakdown && (
         <div className="mb-4 space-y-3 bg-surface-container-lowest/50 p-4 rounded-3xl border border-outline-variant/10">
@@ -496,6 +524,28 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
           </div>
           <p className="text-xs text-outline-variant mb-3">{t.disclaimer}</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">{renderPricingBreakdown()}</div>
+        </div>
+      )}
+
+      {/* Google Antigravity Reasoning Traces */}
+      {uiData.antigravity_traces && uiData.antigravity_traces.length > 0 && (
+        <div className="bg-primary/5 rounded-3xl p-5 border border-primary/20 space-y-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" />
+            <h3 className="text-xs font-black text-primary uppercase tracking-widest">Google Antigravity Reasoning Trace</h3>
+          </div>
+          <div className="space-y-2">
+            {uiData.antigravity_traces.map((tr) => (
+              <div key={tr.step} className="bg-white/90 rounded-2xl p-3 border border-outline-variant/15 space-y-0.5">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-black text-primary uppercase">Step {tr.step}: {tr.phase}</span>
+                  <span className="text-outline font-bold">{tr.agent}</span>
+                </div>
+                <p className="text-xs font-bold text-on-surface">{tr.decision}</p>
+                <p className="text-[11px] text-on-surface-variant leading-snug">{tr.rationale}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

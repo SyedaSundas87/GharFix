@@ -134,7 +134,6 @@ export default function App() {
   const viewTitles: Record<ViewState, string> = {
     welcome: 'GharFix',
     login: 'GharFix',
-    onboarding: 'GharFix',
     home: userProfile?.name ? `Asalam-o-Alaikum, ${userProfile.name.split(' ')[0]}` : 'Asalam-o-Alaikum',
     search: 'Provider Matches',
     booking: 'Confirm Booking',
