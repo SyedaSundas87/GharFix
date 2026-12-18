@@ -7,8 +7,8 @@ const config: CapacitorConfig = {
   server: {
     // Ensures the WebView origin is https://localhost (matches CORS allowlist in server.ts)
     androidScheme: 'https',
-    // Allow the WebView to navigate/fetch from our Cloud Run backend
-    allowNavigation: ['khidmatgar-cjq6e42ila-el.a.run.app', 'n8ndigitalstudio.duckdns.org'],
+    // Allow the WebView to call the GharFix backend on Vercel
+    allowNavigation: ['gharfix-eight.vercel.app'],
   },
 };
 

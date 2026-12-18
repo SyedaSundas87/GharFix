@@ -2,15 +2,15 @@ import "dotenv/config";
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
-import proxyHandler from "./api/proxy";
-import healthHandler from "./api/health";
+import proxyHandler from "./api/proxy.js";
+import healthHandler from "./api/health.js";
 
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ limit: '50mb', extended: true }));
+  app.use(express.json({ limit: '4mb' }));
+  app.use(express.urlencoded({ limit: '4mb', extended: true }));
 
   // Unified Serverless-compatible API Routes (same handlers used by Vercel)
   app.all("/api/proxy", (req, res) => proxyHandler(req, res));

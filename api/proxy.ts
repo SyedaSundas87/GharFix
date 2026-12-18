@@ -6,30 +6,22 @@ import {
   handleQuality,
   handleProviderDashboard,
   handleTranscribe,
-} from './_lib/workflows';
+} from './_lib/workflows.js';
+import {
+  applyCors,
+  getClientIp,
+  allowApiCall,
+  allowAiCall,
+  validatePayload,
+  AI_ENDPOINTS,
+} from './_lib/security.js';
 
-const ALLOWED_ORIGINS = [
-  'https://localhost',
-  'http://localhost',
-  'capacitor://localhost',
-  'http://localhost:3000',
-  'http://localhost:5173',
-];
-
-export function applyCors(req: any, res: any) {
-  const origin = req.headers?.origin;
-  if (origin && ALLOWED_ORIGINS.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', origin || '*');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
-  res.setHeader('Access-Control-Max-Age', '86400');
-}
 
 export default async function handler(req: any, res: any) {
-  applyCors(req, res);
+  const originAllowed = applyCors(req, res, 'POST, OPTIONS');
+  if (!originAllowed) {
+    return res.status(403).json({ error: 'Origin not allowed' });
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
@@ -50,8 +42,19 @@ export default async function handler(req: any, res: any) {
   body = body || {};
 
   const { endpoint, ...payload } = body;
-  if (!endpoint) {
+  if (!endpoint || typeof endpoint !== 'string') {
     return res.status(400).json({ error: 'Endpoint is required' });
+  }
+
+  const ip = getClientIp(req);
+  if (!allowApiCall(ip) || (AI_ENDPOINTS.has(endpoint) && !allowAiCall(ip))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
+  }
+
+  const invalid = validatePayload(endpoint, payload);
+  if (invalid) {
+    return res.status(400).json({ error: invalid });
   }
 
   try {
@@ -86,9 +89,7 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(result);
   } catch (error: any) {
     console.error(`[API /api/proxy] Error in ${endpoint}:`, error);
-    return res.status(500).json({
-      error: 'Internal server error',
-      details: error?.message || 'Unknown failure',
-    });
+    // Do not send internal error details to the browser.
+    return res.status(500).json({ error: 'Internal server error' });
   }
 }

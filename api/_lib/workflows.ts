@@ -5,7 +5,7 @@ import {
   buildRegionalFallbackProviders,
   getCapabilitiesForProvider,
   getComplexityRequirements,
-} from './catalog';
+} from './catalog.js';
 import {
   listProviders,
   getProviderById,
@@ -27,7 +27,8 @@ import {
   listDisputesByProvider,
   blacklistProvider,
   isProviderBlacklisted,
-} from './supabase';
+} from './supabase.js';
+import { allowGeminiGlobally } from './security.js';
 
 export interface AntigravityTrace {
   step: number;
@@ -121,6 +122,7 @@ async function maybeGetGeminiInsight(
 ): Promise<{ complexity?: 'basic' | 'intermediate' | 'complex'; summary?: string } | null> {
   const apiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  if (!allowGeminiGlobally()) return null; // daily cap reached: fall back to rule-based parsing
 
   try {
     const ai = new GoogleGenAI({ apiKey });
@@ -1380,6 +1382,12 @@ export async function handleTranscribe(body: any) {
     return {
       status: 'unavailable',
       message: 'Voice transcription requires Chrome/Edge or a valid GEMINI_API_KEY. Please type your request.',
+    };
+  }
+  if (!allowGeminiGlobally()) {
+    return {
+      status: 'unavailable',
+      message: 'Voice typing is busy right now. Please type your request.',
     };
   }
 

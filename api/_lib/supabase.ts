@@ -1,4 +1,4 @@
-import { SEED_PROVIDERS, ProviderRecord } from './catalog';
+import { SEED_PROVIDERS, ProviderRecord } from './catalog.js';
 
 export interface BookingRow {
   booking_id: string;
