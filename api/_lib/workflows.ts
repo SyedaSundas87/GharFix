@@ -15,6 +15,7 @@ import {
   listAllBookings,
   listBookingsByUserEmail,
   insertBooking,
+  SlotTakenError,
   updateBooking,
   insertDispute,
   insertFeedback,
@@ -666,21 +667,32 @@ export async function handleBooking(body: any) {
   const bookingId = generateId('BK');
   const slotLabel = formatSlotLabel(slot);
 
-  await insertBooking({
-    booking_id: bookingId,
-    provider_id: providerId,
-    provider_name: providerName,
-    service_type: serviceType,
-    location,
-    booking_date: bookingDate,
-    slot,
-    slot_label: slotLabel,
-    price_pkr: pricePkr,
-    user_name: userName,
-    user_email: userEmail,
-    status: 'confirmed',
-    tracking_stage: 'confirmed',
-  });
+  try {
+    await insertBooking({
+      booking_id: bookingId,
+      provider_id: providerId,
+      provider_name: providerName,
+      service_type: serviceType,
+      location,
+      booking_date: bookingDate,
+      slot,
+      slot_label: slotLabel,
+      price_pkr: pricePkr,
+      user_name: userName,
+      user_email: userEmail,
+      status: 'confirmed',
+      tracking_stage: 'confirmed',
+    });
+  } catch (err) {
+    if (err instanceof SlotTakenError) {
+      return {
+        status: 'slot_taken',
+        waitlist_available: true,
+        message: `${formatSlotLabel(slot)} with ${providerName} on ${bookingDate} was just booked. Please pick another slot or join the waitlist.`,
+      };
+    }
+    throw err;
+  }
 
   const whatsappSummary = [
     `*GharFix Booking Confirmed!*`,
@@ -869,21 +881,32 @@ export async function handleReschedule(body: any) {
   const newSlotLabel = formatSlotLabel(newSlot);
   const newBookingId = generateId('BK');
 
-  await insertBooking({
-    booking_id: newBookingId,
-    provider_id: newProvId,
-    provider_name: newProvName,
-    service_type: serviceType,
-    location,
-    booking_date: bookingDate,
-    slot: newSlot,
-    slot_label: newSlotLabel,
-    price_pkr: pricePkr,
-    user_email: userEmail,
-    status: 'confirmed',
-    tracking_stage: 'confirmed',
-    rescheduled_from: bookingId,
-  });
+  try {
+    await insertBooking({
+      booking_id: newBookingId,
+      provider_id: newProvId,
+      provider_name: newProvName,
+      service_type: serviceType,
+      location,
+      booking_date: bookingDate,
+      slot: newSlot,
+      slot_label: newSlotLabel,
+      price_pkr: pricePkr,
+      user_email: userEmail,
+      status: 'confirmed',
+      tracking_stage: 'confirmed',
+      rescheduled_from: bookingId,
+    });
+  } catch (err) {
+    if (err instanceof SlotTakenError) {
+      return {
+        status: 'slot_taken',
+        waitlist_available: true,
+        message: `${newProvName} was just booked for ${newSlotLabel} on ${bookingDate}. Please pick another slot or join the waitlist.`,
+      };
+    }
+    throw err;
+  }
 
   const compensationAmount = action === 'provider_cancel' ? 250 : 0;
   const compensationRefund =

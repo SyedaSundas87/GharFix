@@ -124,7 +124,8 @@ CREATE TABLE IF NOT EXISTS public.evidence_media (
   uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Enable Row Level Security (RLS) with server-accessible policies
+-- Row Level Security: only the server (service_role key) can touch these tables.
+-- service_role bypasses RLS; with no policies and no grants, the public anon key gets nothing.
 ALTER TABLE public.providers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.disputes ENABLE ROW LEVEL SECURITY;
@@ -134,36 +135,15 @@ ALTER TABLE public.refunds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.provider_blacklist ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.evidence_media ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow public read providers') THEN
-    CREATE POLICY "Allow public read providers" ON public.providers FOR SELECT USING (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow service operations providers') THEN
-    CREATE POLICY "Allow service operations providers" ON public.providers FOR UPDATE USING (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access bookings') THEN
-    CREATE POLICY "Allow API access bookings" ON public.bookings FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access disputes') THEN
-    CREATE POLICY "Allow API access disputes" ON public.disputes FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access feedback') THEN
-    CREATE POLICY "Allow API access feedback" ON public.service_feedback FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access waitlists') THEN
-    CREATE POLICY "Allow API access waitlists" ON public.waitlists FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access refunds') THEN
-    CREATE POLICY "Allow API access refunds" ON public.refunds FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access provider_blacklist') THEN
-    CREATE POLICY "Allow API access provider_blacklist" ON public.provider_blacklist FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Allow API access evidence_media') THEN
-    CREATE POLICY "Allow API access evidence_media" ON public.evidence_media FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-END $$;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+
+-- Double-booking lock: one active booking per provider, date and slot.
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_one_active_per_slot
+  ON public.bookings (provider_id, booking_date, slot)
+  WHERE status IN ('confirmed', 'rescheduled');
 
 -- 5. Seed Initial Pakistani Home Service Providers
 INSERT INTO public.providers (id, name, service_type, city, area, address, lat, lng, rating, review_count, base_rate_pkr, verified, reliability_score, cancellation_rate, availability_slots)

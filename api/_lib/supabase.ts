@@ -253,15 +253,53 @@ export async function listBookingsByProvider(providerId: string): Promise<Bookin
   return memStore.bookings.filter((b) => b.provider_id === providerId);
 }
 
-export async function insertBooking(row: BookingRow): Promise<BookingRow> {
-  memStore.bookings.unshift(row);
-  if (isSupabaseConfigured()) {
-    await sbFetch('bookings', {
-      method: 'POST',
-      body: row,
-      prefer: 'return=representation',
-    });
+export class SlotTakenError extends Error {
+  constructor() {
+    super('slot_taken');
+    this.name = 'SlotTakenError';
   }
+}
+
+/**
+ * Inserts a booking. Throws SlotTakenError when the database's double-booking
+ * lock (unique provider/date/slot for active bookings) rejects it.
+ */
+export async function insertBooking(row: BookingRow): Promise<BookingRow> {
+  if (isSupabaseConfigured()) {
+    const { url, key } = getSupabaseConfig();
+    try {
+      const res = await fetch(`${url}/rest/v1/bookings`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify(row),
+      });
+      if (res.status === 409) {
+        throw new SlotTakenError();
+      }
+      if (!res.ok) {
+        console.warn(`[Supabase] POST bookings failed (${res.status}): ${await res.text()}`);
+      }
+    } catch (err: any) {
+      if (err instanceof SlotTakenError) throw err;
+      console.warn('[Supabase] Network error on bookings:', err.message);
+    }
+  } else if (
+    memStore.bookings.some(
+      (b) =>
+        b.provider_id === row.provider_id &&
+        b.booking_date === row.booking_date &&
+        b.slot === row.slot &&
+        (b.status === 'confirmed' || b.status === 'rescheduled')
+    )
+  ) {
+    throw new SlotTakenError();
+  }
+  memStore.bookings.unshift(row);
   return row;
 }
 
