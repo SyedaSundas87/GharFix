@@ -258,14 +258,13 @@ async function scoreAndRankProvidersForService(
   const areaNorm = normalizeStr(area);
   const customerCoords = getCustomerCoords(city, area);
 
-  const blacklisted = new Set(
-    (
-      await Promise.all(allProviders.map(async (p) => ((await isProviderBlacklisted(p.id)) ? p.id : null)))
-    ).filter(Boolean) as string[]
+  const sameService = allProviders.filter((p) => normalizeStr(p.service_type) === svcNorm);
+  const blockedIds = new Set(
+    (await Promise.all(sameService.map(async (p) => ((await isProviderBlacklisted(p.id)) ? p.id : null)))).filter(
+      Boolean
+    ) as string[]
   );
-  const forService = allProviders.filter(
-    (p) => normalizeStr(p.service_type) === svcNorm && !blacklisted.has(p.id)
-  );
+  const forService = sameService.filter((p) => !blockedIds.has(p.id));
 
   // 1. Real providers in the customer's city.
   let matched = forService.filter((p) => !cityNorm || normalizeStr(p.city) === cityNorm);
