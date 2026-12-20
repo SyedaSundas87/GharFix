@@ -30,6 +30,7 @@ import {
   isProviderBlacklisted,
 } from './supabase.js';
 import { allowGeminiGlobally } from './security.js';
+import { serviceAliases, cityAliases, areaAliases, getCityForArea } from '../../src/lib/intent.js';
 
 export interface AntigravityTrace {
   step: number;
@@ -105,12 +106,21 @@ function generateId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
-function detectComplexity(rawMessage: string): 'basic' | 'intermediate' | 'complex' {
+export function detectComplexity(rawMessage: string): 'basic' | 'intermediate' | 'complex' {
   const msg = (rawMessage || '').toLowerCase();
-  if (/\b(urgent|emergency|full|complete|rewire|compressor|gas refill|leakage|burst|short circuit|install|installation|replace)\b/.test(msg)) {
+  const complexEn =
+    /\b(urgent|emergency|full|complete|rewire|rewiring|compressor|gas refill|gas leak|leakage|burst|short circuit|sparking|smoke|fire|install|installation|replace|replacement)\b/;
+  const complexRomanUrdu =
+    /\b(bilkul (band|kaam nahi|nahi chal)|poori? (wiring|fitting)|pura (ghar|system)|jal gaya|jal gayi|dhuan|aag|naya lagwana|nayi lagwani|lagwana hai|gas (khatam|bharwani|bharni)|pipe phat|phat gaya|pani bhar gaya)/;
+  const complexUrdu = /بالکل بند|بالکل کام نہیں|جل گیا|دھواں|آگ|نیا لگوانا|گیس ختم|پائپ پھٹ/;
+  if (complexEn.test(msg) || complexRomanUrdu.test(msg) || complexUrdu.test(rawMessage || '')) {
     return 'complex';
   }
-  if (/\b(repair|fix|service|broken|not working|kharaab|kharab|issue|problem|leaking)\b/.test(msg)) {
+  const intermediateEn = /\b(repair|fix|service|broken|not working|not cooling|issue|problem|leaking|leak|noise|tripping)\b/;
+  const intermediateRomanUrdu =
+    /\b(kharaab|kharab|kaam nahi kar (raha|rahi)|nahi chal (raha|rahi)|chal nahi (raha|rahi)|thanda nahi|garam nahi|toot gaya|toot gayi|tapak|awaz|masla|theek karwana|theek karna)/;
+  const intermediateUrdu = /خراب|کام نہیں کر|نہیں چل|ٹھنڈا نہیں|ٹوٹ گیا|ٹپک|مسئلہ/;
+  if (intermediateEn.test(msg) || intermediateRomanUrdu.test(msg) || intermediateUrdu.test(rawMessage || '')) {
     return 'intermediate';
   }
   return 'basic';
@@ -1452,5 +1462,63 @@ export async function handleTranscribe(body: any) {
       status: 'error',
       message: 'Voice transcription failed. Please type your request or try again.',
     };
+  }
+}
+
+// ─── Gemini backup parser ─────────────────────────────────────────────────────
+// Used by the app only when the rule-based parser could not find a service.
+// Gemini's answer is checked against the known service/city/area lists, so it
+// can never invent a city or service.
+
+export async function handleParse(body: any) {
+  const text = String(body.raw_message || '').trim();
+  const empty = { status: 'unparsed', service_types: [], city: null, area: null };
+  if (text.length < 3) return empty;
+
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || !allowGeminiGlobally()) return empty;
+
+  const services = Object.keys(serviceAliases);
+  const cities = Object.keys(cityAliases).map((c) => c.replace(/_/g, ' '));
+  const areas = Object.keys(areaAliases);
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents:
+          `A customer in Pakistan wrote (Urdu, Roman Urdu or English): ${JSON.stringify(text)}\n` +
+          `Pick the home services they need ONLY from this list: ${JSON.stringify(services)}.\n` +
+          `If they named a city from this list, give it: ${JSON.stringify(cities)}.\n` +
+          `If they named an area from this list, give it: ${JSON.stringify(areas)}.\n` +
+          `Use null when a value was not clearly said. Never guess a place.\n` +
+          `Return JSON only: {"service_types": string[], "city": string|null, "area": string|null}`,
+        config: { responseMimeType: 'application/json', temperature: 0 },
+      }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+    ]);
+    if (!response || !('text' in response) || !response.text) return empty;
+    const parsed = JSON.parse(response.text);
+
+    const svcLower = new Map(services.map((s) => [s.toLowerCase(), s]));
+    const service_types: string[] = Array.isArray(parsed.service_types)
+      ? parsed.service_types
+          .map((s: any) => svcLower.get(String(s).toLowerCase()))
+          .filter((s: string | undefined): s is string => !!s)
+          .slice(0, 3)
+      : [];
+    const city = cities.find((c) => c.toLowerCase() === String(parsed.city || '').toLowerCase()) || null;
+    const area = areas.find((a) => a.toLowerCase() === String(parsed.area || '').toLowerCase()) || null;
+
+    return {
+      status: service_types.length > 0 ? 'parsed' : 'unparsed',
+      service_types: Array.from(new Set(service_types)),
+      city: city || getCityForArea(area),
+      area,
+      source: 'gemini',
+    };
+  } catch {
+    return empty;
   }
 }

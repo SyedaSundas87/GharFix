@@ -116,4 +116,4 @@ export function validatePayload(endpoint: string, payload: any): string | null {
   return null;
 }
 
-export const AI_ENDPOINTS = new Set(['khadmat-intent', 'khadmat-provider-match', 'khadmat-transcribe']);
+export const AI_ENDPOINTS = new Set(['khadmat-intent', 'khadmat-provider-match', 'khadmat-transcribe', 'khadmat-parse']);

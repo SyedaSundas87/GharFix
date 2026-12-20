@@ -250,9 +250,9 @@ export const areaAliases: Record<string, string[]> = {
   // --- Lahore ---
   'Johar Town':              ['johar town', 'johartown', 'جوہر ٹاؤن', 'jt'],
   'Model Town':              ['model town', 'ماڈل ٹاؤن', 'mt'],
-  'DHA Lahore':              ['dha lahore', 'dha', 'ڈی ایچ اے', 'ڈیفنس', 'defence', 'dha phase'],
+  'DHA Lahore':              ['dha lahore', 'ڈی ایچ اے لاہور'],
   'Bahria Town Lahore':      ['bahria town lahore', 'bahria lahore', 'بحریہ ٹاؤن لاہور'],
-  'Gulshan-e-Ravi':          ['gulshan-e-ravi', 'gulshan e ravi', 'گلشن راوی', 'gulshan'],
+  'Gulshan-e-Ravi':          ['gulshan-e-ravi', 'gulshan e ravi', 'گلشن راوی'],
   'Iqbal Town':              ['iqbal town', 'اقبال ٹاؤن'],
   'Faisal Town':             ['faisal town', 'فیصل ٹاؤن'],
   'Wapda Town':              ['wapda town', 'واپڈا ٹاؤن'],
@@ -349,7 +349,7 @@ export const areaAliases: Record<string, string[]> = {
   'Main Bazar':              ['main bazar', 'main bazaar', 'مین بازار', 'bazar'],
   'Downtown':                ['downtown', 'city center', 'city centre'],
   'Cantt':                   ['cantt', 'cantonment', 'کینٹ', 'چھاونی'],
-  'DHA':                     ['dha', 'ڈی ایچ اے', 'defence', 'ڈیفنس'],
+  'DHA':                     ['dha', 'ڈی ایچ اے', 'defence', 'ڈیفنس', 'dha phase'],
   'Bahria Town':             ['bahria town', 'بحریہ ٹاؤن', 'bahria', 'بحریہ'],
   'Askari':                  ['askari', 'عسکری'],
 };
@@ -378,7 +378,7 @@ export const serviceAliases: Record<string, string[]> = {
     "کارپینٹر", "لکڑی", "فرنیچر", "دروازہ", "بڑھئی", "الماری",
   ],
   painter: [
-    "paint", "wall paint", "rang", "colour", "color",
+    "painter", "paint", "paint karwana", "wall paint", "rang", "colour", "color",
     "پینٹر", "رنگ", "پینٹ", "دیوار رنگ",
   ],
   tutor: [
@@ -579,6 +579,8 @@ export const serviceAliases: Record<string, string[]> = {
 function phoneticNormalize(str: string): string {
   return str
     .toLowerCase()
+    // "-cian", "-tion", "-shun", "-shan" endings all sound like "shun"
+    .replace(/(cian|tion|sion|shun|shan)\b/g, 'shn')
     // Normalize common Pakistani pronunciation variants
     .replace(/ph/g, 'f')
     .replace(/kh/g, 'k')
@@ -781,6 +783,206 @@ function inputIncludes(alias: string, normalizedInput: string, originalInput: st
   return pattern.test(normalizedInput);
 }
 
+// =========================
+// LOCATION RESOLUTION
+// =========================
+
+/** City for each known area. Generic areas (DHA, Cantt, ...) have no fixed city. */
+const AREA_CITY: Record<string, string> = (() => {
+  const map: Record<string, string> = {};
+  const byCity: Record<string, string[]> = {
+    Lahore: ['Johar Town', 'Model Town', 'DHA Lahore', 'Bahria Town Lahore', 'Gulshan-e-Ravi', 'Iqbal Town', 'Faisal Town',
+      'Wapda Town', 'Township', 'Cantt Lahore', 'Allama Iqbal Town', 'Askari Lahore', 'Thokar Niaz Baig', 'Mall Road Lahore',
+      'Anarkali', 'Saddar Lahore', 'Gulberg', 'Cavalry Ground', 'Garden Town', 'Shadman'],
+    Karachi: ['Clifton', 'DHA Karachi', 'Bahria Town Karachi', 'PECHS', 'Gulshan-e-Iqbal', 'North Nazimabad', 'Nazimabad',
+      'Korangi', 'Landhi', 'Malir', 'Saddar Karachi', 'Orangi Town', 'Liaquatabad', 'Federal B Area', 'Surjani Town',
+      'Scheme 33', 'Gulistan-e-Jauhar'],
+    Islamabad: ['F-6', 'F-7', 'F-8', 'F-10', 'F-11', 'G-9', 'G-10', 'G-11', 'G-13', 'G-14', 'E-7', 'I-8', 'I-10',
+      'Blue Area', 'Bahria Town Islamabad', 'DHA Islamabad', 'Bani Gala', 'PWD', 'Soan Garden', 'Bhara Kahu', 'Tarnol',
+      'Chak Shahzad', 'Ghauri Town'],
+    Rawalpindi: ['Saddar Rawalpindi', 'Cantt Rawalpindi', 'Bahria Town Rawalpindi', 'DHA Rawalpindi', 'Satellite Town',
+      'Chakri Road', 'Adiala Road', 'Rawat'],
+    Faisalabad: ['Peoples Colony', 'Ghulam Muhammad Abad', 'Jinnah Colony', 'Susan Road', 'Satiana Road'],
+    Multan: ['Cantt Multan', 'Shah Rukn-e-Alam', 'Gulgasht Colony', 'DHA Multan'],
+    Gujranwala: ['Model Town Gujranwala', 'Peoples Colony Gujranwala'],
+    Peshawar: ['Hayatabad', 'University Town', 'Cantt Peshawar', 'Saddar Peshawar'],
+    Quetta: ['Satellite Town Quetta', 'Cantt Quetta', 'Jinnah Town'],
+    Hyderabad: ['Latifabad', 'Qasimabad'],
+  };
+  for (const [c, areas] of Object.entries(byCity)) for (const a of areas) map[a] = c;
+  return map;
+})();
+
+export function getCityForArea(area: string | null): string | null {
+  return area ? AREA_CITY[area] ?? null : null;
+}
+
+/** City aliases that are also everyday words. Only accepted with "mein", "city", "shehar" etc. after them. */
+const AMBIGUOUS_CITY_ALIASES = new Set(['tank', 'topi', 'bagh', 'mithi', 'wah', 'moro', 'hala', 'karak']);
+const CITY_CONTEXT_AFTER = /^\s*(?:mein|me|main|city|shehar|shahar|district|se|ke|ki|ka|cantt|$|,)/i;
+
+/** Common Roman Urdu / English words that must never be fuzzy-matched to a place. */
+const NON_PLACE_WORDS = new Set([
+  'wala', 'wali', 'wale', 'mujhe', 'humein', 'chahiye', 'chahye', 'morning', 'subah', 'shaam', 'kal', 'aaj', 'parso',
+  'abhi', 'raha', 'rahi', 'hai', 'hain', 'kaam', 'kharab', 'kharaab', 'theek', 'karna', 'karwana', 'karwani', 'budget',
+  'nahi', 'bilkul', 'jaldi', 'please', 'tak', 'dono', 'aur', 'bhej', 'dein', 'need', 'needed', 'house', 'home', 'cooling',
+  'looking', 'tomorrow', 'today', 'evening', 'urgent', 'service', 'repair', 'leak', 'pani', 'bijli', 'masla',
+]);
+
+function findAliasPositions(alias: string, normalizedInput: string, originalInput: string): number[] {
+  const hay = /[\u0600-\u06FF]/.test(alias) ? originalInput : normalizedInput;
+  const pat = /[\u0600-\u06FF]/.test(alias)
+    ? new RegExp(escapeRegex(alias), 'g')
+    : new RegExp(`(?:^|\\b)${escapeRegex(alias.toLowerCase())}(?:\\b|$)`, 'gi');
+  const out: number[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = pat.exec(hay)) !== null) {
+    out.push(m.index + m[0].length);
+    if (m[0].length === 0) pat.lastIndex++;
+  }
+  return out;
+}
+
+function findExactCity(normalizedInput: string, originalInput: string): string | null {
+  let best: { name: string; len: number } | null = null;
+  for (const [cityKey, aliases] of Object.entries(cityAliases)) {
+    for (const alias of aliases) {
+      const ends = findAliasPositions(alias, normalizedInput, originalInput);
+      if (ends.length === 0) continue;
+      if (AMBIGUOUS_CITY_ALIASES.has(alias.toLowerCase())) {
+        const hay = /[\u0600-\u06FF]/.test(alias) ? originalInput : normalizedInput;
+        if (!ends.some((e) => CITY_CONTEXT_AFTER.test(hay.slice(e)))) continue;
+      }
+      if (!best || alias.length > best.len) best = { name: cityKey.replace(/_/g, ' '), len: alias.length };
+    }
+  }
+  return best?.name ?? null;
+}
+
+function findExactAreas(normalizedInput: string, originalInput: string): Array<{ name: string; len: number }> {
+  const found: Array<{ name: string; len: number }> = [];
+  for (const [areaName, aliases] of Object.entries(areaAliases)) {
+    let bestLen = 0;
+    for (const alias of aliases) {
+      if (findAliasPositions(alias, normalizedInput, originalInput).length > 0) bestLen = Math.max(bestLen, alias.length);
+    }
+    if (bestLen > 0) found.push({ name: areaName, len: bestLen });
+  }
+  return found.sort((a, b) => b.len - a.len);
+}
+
+/** Turns a generic area ("DHA", "Cantt") into the city's own one ("DHA Karachi") when it exists. */
+function localizeArea(area: string, city: string | null): string {
+  if (!city) return area;
+  const base = AREA_CITY[area] ? area.replace(new RegExp(`\\s+${escapeRegex(AREA_CITY[area])}$`), '') : area;
+  const candidate = `${base} ${city}`;
+  if (areaAliases[candidate]) return candidate;
+  return area;
+}
+
+function fuzzyFind(
+  normalizedInput: string,
+  dict: Record<string, string[]>
+): { matched: string; heard: string } | null {
+  const filtered = normalizedInput
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9-]/g, ''))
+    .filter((w) => w.length >= 5 && !NON_PLACE_WORDS.has(w) && !LOCATION_STOPWORDS.has(w))
+    .join(' ');
+  if (!filtered) return null;
+  const result = fuzzyLookup(filtered, dict);
+  if (!result) return null;
+  const aliasHit = (dict[result.matched] || []).some(
+    (a) => levenshtein(phoneticNormalize(result.heard), phoneticNormalize(a)) <= 1
+  );
+  return aliasHit ? result : null;
+}
+
+function resolveLocation(
+  normalizedInput: string,
+  originalInput: string,
+  isUrduScript: boolean,
+  options: ExtractIntentOptions
+): {
+  city: string | null;
+  area: string | null;
+  cityFuzzyMatched: boolean;
+  cityHeard: string | null;
+  areaFuzzyMatched: boolean;
+  areaHeard: string | null;
+} {
+  let city: string | null = null;
+  let area: string | null = null;
+  let cityFuzzyMatched = false;
+  let cityHeard: string | null = null;
+  let areaFuzzyMatched = false;
+  let areaHeard: string | null = null;
+
+  if (options.expectingField !== 'area') {
+    city = findExactCity(normalizedInput, originalInput);
+  }
+
+  // Areas: prefer one in the detected city, then the longest alias.
+  const areas = findExactAreas(normalizedInput, originalInput);
+  if (areas.length > 0) {
+    const knownCity = city || options.knownCity || null;
+    const inCity = knownCity ? areas.find((a) => AREA_CITY[a.name] === knownCity) : undefined;
+    area = (inCity || areas[0]).name;
+  }
+
+  // Fuzzy matches (misspellings) only when nothing exact was found.
+  if (!city && !isUrduScript && options.expectingField !== 'area') {
+    const cityDict: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(cityAliases)) cityDict[k.replace(/_/g, ' ')] = v;
+    const r = fuzzyFind(normalizedInput, cityDict);
+    if (r) {
+      city = r.matched;
+      cityFuzzyMatched = true;
+      cityHeard = r.heard;
+    }
+  }
+  if (!area && !isUrduScript && options.expectingField !== 'city') {
+    const r = fuzzyFind(normalizedInput, areaAliases);
+    if (r) {
+      area = r.matched;
+      areaFuzzyMatched = true;
+      areaHeard = r.heard;
+    }
+  }
+
+  // The app asked "which city?" / "which area?": accept the reply as typed.
+  if (!city && options.expectingField === 'city') {
+    const cleaned = cleanLocationCandidate(originalInput, isUrduScript);
+    if (cleaned.length >= 2 && !/^\d+$/.test(cleaned)) {
+      const parts = cleaned.split(',').map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        area = area || toTitleCase(parts[0]);
+        city = toTitleCase(parts[parts.length - 1]);
+      } else if (parts.length === 1) {
+        city = isUrduScript ? parts[0] : toTitleCase(parts[0]);
+      }
+    }
+  }
+  if (!area && options.expectingField === 'area') {
+    let fallback = originalInput;
+    const effectiveCity = city || options.knownCity || null;
+    if (effectiveCity && !isUrduScript) fallback = fallback.replace(new RegExp(escapeRegex(effectiveCity), 'gi'), ' ');
+    const cleaned = cleanLocationCandidate(fallback, isUrduScript);
+    const trimmed = cleaned || originalInput.replace(/[^\u0600-\u06FFa-zA-Z0-9\s,-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (trimmed.length >= 2 && trimmed.length <= 60) {
+      area = isUrduScript || /^[A-Z0-9-]+$/.test(trimmed) ? trimmed : toTitleCase(trimmed);
+    }
+  }
+
+  // Work out the city from a known area (G-13 -> Islamabad), or localize a generic area.
+  if (area) {
+    if (!city && !options.knownCity && AREA_CITY[area]) city = AREA_CITY[area];
+    area = localizeArea(area, city || options.knownCity || null);
+  }
+
+  return { city, area, cityFuzzyMatched, cityHeard, areaFuzzyMatched, areaHeard };
+}
+
 export interface ExtractIntentOptions {
   expectingField?: 'service' | 'city' | 'area';
   knownCity?: string | null;
@@ -829,12 +1031,14 @@ function extractBudgetAndPriceSensitivity(input: string): {
   const lower = input.toLowerCase();
   let budgetLimitPkr: number | null = null;
 
+  // "3,000" -> "3000"
+  const text = input.replace(/(\d),(\d{3})\b/g, '$1$2');
   const numPatterns = [
-    /(?:under|below|max|upto|up to|budget|rs\.?|pkr)\s*(\d{3,5})/i,
-    /(\d{3,5})\s*(?:rs|pkr|rupees|rupay|tak|se kam|ke andar|روپے)/i,
+    /(?:under|below|max|upto|up to|budget|rs\.?|pkr)\s*(?:of|is|hai|:)?\s*(\d{3,6})/i,
+    /(\d{3,6})\s*(?:rs|pkr|rupees|rupay|tak|se kam|ke andar|budget|ka budget|روپے)/i,
   ];
   for (const pat of numPatterns) {
-    const m = input.match(pat);
+    const m = text.match(pat);
     if (m && m[1]) {
       const val = parseInt(m[1], 10);
       if (val >= 200 && val <= 100000) {
@@ -968,7 +1172,9 @@ export function extractIntent(input: string, options: ExtractIntentOptions = {})
       }
     }
 
-    if (!isUrduScript) {
+    // Fuzzy (misspelling) matching only when no service was named exactly,
+    // so "pani" or "cooling" can't add a second, made-up service.
+    if (!isUrduScript && serviceTypes.length === 0) {
       const alreadyExact = new Set(serviceTypes);
       const fuzzyResults = fuzzyLookupAll(normalizedInput, serviceAliases, alreadyExact);
       for (const { matched, heard } of fuzzyResults) {
@@ -982,155 +1188,16 @@ export function extractIntent(input: string, options: ExtractIntentOptions = {})
   }
 
   // ─────────────────────────────────────────
-  // CITY — Step 1: Exact match across 180+ Pakistani cities & towns
+  // LOCATION — only accept places from the known city/area lists.
+  // Free text is accepted only when the app has just asked for a city or area.
   // ─────────────────────────────────────────
-  for (const [cityName, aliases] of Object.entries(cityAliases)) {
-    for (const alias of aliases) {
-      if (check(alias)) {
-        city = cityName.replace(/_/g, ' ');
-        break;
-      }
-    }
-    if (city) break;
-  }
-
-  // CITY — Step 2: Fuzzy/phonetic match (tight threshold when expecting unlisted small towns)
-  if (!city && !isUrduScript) {
-    const cityDictFlat: Record<string, string[]> = {};
-    for (const [k, v] of Object.entries(cityAliases)) {
-      cityDictFlat[k.replace(/_/g, ' ')] = v;
-    }
-    const result = fuzzyLookup(normalizedInput, cityDictFlat);
-    if (result) {
-      // Only accept fuzzy match if phonetically equal OR edit distance <= 1 to avoid corrupting real small town names (e.g. Dinga -> Dadu)
-      const dist = levenshtein(phoneticNormalize(result.heard), phoneticNormalize(result.matched));
-      if (dist <= 1) {
-        city = result.matched;
-        cityFuzzyMatched = true;
-        cityHeard = result.heard;
-      }
-    }
-  }
-
-  // CITY — Step 3: Universal Pakistan Location Extractor (preposition phrase or direct reply)
-  if (!city && options.expectingField !== 'area') {
-    if (!isUrduScript) {
-      // Match phrases like "in Kotli Sattian", "at Chak 45", "near Dinga", "from Tandlianwala"
-      const prepMatch = originalInput.match(/\b(?:in|at|near|from)\s+([a-zA-Z0-9\s,-]{2,50})$/i);
-      if (prepMatch && prepMatch[1]) {
-        const candidate = cleanLocationCandidate(prepMatch[1], false);
-        if (candidate.length >= 2) {
-          if (candidate.includes(',')) {
-            const parts = candidate.split(',').map((p) => p.trim()).filter(Boolean);
-            if (parts.length >= 2) {
-              area = toTitleCase(parts[0]);
-              city = toTitleCase(parts[parts.length - 1]);
-            } else {
-              city = toTitleCase(parts[0]);
-            }
-          } else {
-            city = toTitleCase(candidate);
-          }
-        }
-      }
-
-      // Match Roman Urdu "<place> mein/me/ke"
-      if (!city) {
-        const romanPrep = originalInput.match(/([a-zA-Z0-9\s-]{2,40})\s+\b(?:mein|me|main)\b/i);
-        if (romanPrep && romanPrep[1]) {
-          const candidate = cleanLocationCandidate(romanPrep[1], false);
-          if (candidate.length >= 2) {
-            city = toTitleCase(candidate);
-          }
-        }
-      }
-    }
-
-    // If AI explicitly asked "Which city, town, or village?" accept ANY non-empty place name!
-    if (!city && options.expectingField === 'city') {
-      const cleaned = cleanLocationCandidate(originalInput, isUrduScript);
-      if (cleaned.length >= 2 && !/^\d+$/.test(cleaned)) {
-        if (cleaned.includes(',')) {
-          const parts = cleaned.split(',').map((p) => p.trim()).filter(Boolean);
-          if (parts.length >= 2) {
-            area = area || toTitleCase(parts[0]);
-            city = toTitleCase(parts[parts.length - 1]);
-          } else {
-            city = isUrduScript ? parts[0] : toTitleCase(parts[0]);
-          }
-        } else {
-          city = isUrduScript ? cleaned : toTitleCase(cleaned);
-        }
-      }
-    }
-  }
-
-  // ─────────────────────────────────────────
-  // AREA — Step 1: Exact match
-  // ─────────────────────────────────────────
-  if (!area) {
-    for (const [areaName, aliases] of Object.entries(areaAliases)) {
-      for (const alias of aliases) {
-        if (check(alias)) {
-          area = areaName;
-          break;
-        }
-      }
-      if (area) break;
-    }
-  }
-
-  // AREA — Step 2: Fuzzy/phonetic match
-  if (!area && !isUrduScript && options.expectingField !== 'city') {
-    const result = fuzzyLookup(normalizedInput, areaAliases);
-    if (result) {
-      const dist = levenshtein(phoneticNormalize(result.heard), phoneticNormalize(result.matched));
-      if (dist <= 1) {
-        area = result.matched;
-        areaFuzzyMatched = true;
-        areaHeard = result.heard;
-      }
-    }
-  }
-
-  // AREA — Step 3: Fallback text extraction (if city known or AI asked for area)
-  const effectiveCity = city || options.knownCity || null;
-  if (!area && (effectiveCity || options.expectingField === 'area')) {
-    if (isUrduScript) {
-      let fallback = originalInput;
-      if (effectiveCity) {
-        const cityKey = Object.keys(cityAliases).find(k => k.replace(/_/g, ' ') === effectiveCity);
-        const cityUrduAliases = cityKey ? cityAliases[cityKey] : [effectiveCity];
-        for (const alias of cityUrduAliases) fallback = fallback.replace(alias, '');
-      }
-      fallback = cleanLocationCandidate(fallback, true);
-      if (fallback.length >= 2) area = fallback;
-    } else {
-      let fallback = originalInput;
-      if (effectiveCity) {
-        fallback = fallback.replace(new RegExp(escapeRegex(effectiveCity), 'gi'), ' ');
-      }
-      fallback = cleanLocationCandidate(fallback, false);
-      if (fallback.length >= 2 && (!/^\d+$/.test(fallback) || options.expectingField === 'area')) {
-        area = fallback;
-      }
-    }
-  }
-
-  // AREA — Step 4: If user explicitly answered an area prompt, accept short/numeric sectors too (e.g. "G9", "Ward 4", "All")
-  if (!area && options.expectingField === 'area') {
-    const trimmed = originalInput.replace(/[^\u0600-\u06FFa-zA-Z0-9\s,-]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (trimmed.length >= 2 && trimmed.length <= 60) {
-      area = trimmed;
-    }
-  }
-
-  // AREA — Step 5: Capitalize for Latin script
-  if (area && !isPlaceholder(area) && !isUrduScript) {
-    if (!/^[A-Z0-9-]+$/.test(area)) {
-      area = toTitleCase(area);
-    }
-  }
+  const loc = resolveLocation(normalizedInput, originalInput, isUrduScript, options);
+  city = loc.city;
+  area = loc.area;
+  cityFuzzyMatched = loc.cityFuzzyMatched;
+  cityHeard = loc.cityHeard;
+  areaFuzzyMatched = loc.areaFuzzyMatched;
+  areaHeard = loc.areaHeard;
 
   // ─────────────────────────────────────────
   // LANGUAGE DETECTION

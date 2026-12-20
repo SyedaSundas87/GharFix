@@ -5,6 +5,7 @@ import { extractIntent, isPlaceholder, i18nResponses } from '../lib/intent';
 import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
+import { aiParse } from '../lib/aiParse';
 import { useVoiceInput } from '../lib/speech';
 
 interface Message {
@@ -49,6 +50,8 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
   const [micError, setMicError] = useState<string | null>(null);
   const [isAITyping, setIsAITyping] = useState(false);
   const [pendingService, setPendingService] = useState<string | null>(null);
+  // Everything else parsed alongside a service we're asking the user to confirm.
+  const pendingIntentRef = useRef<IntentState | null>(null);
   const [intent, setIntent] = useState<IntentState>({
     serviceType: null,
     serviceTypes: [],
@@ -124,8 +127,14 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
         const isNo = /\b(no|nahi|wrong|na|incorrect)\b/i.test(lowerText);
 
         if (isYes) {
+          const pendingIntent = pendingIntentRef.current;
+          pendingIntentRef.current = null;
+          if (pendingIntent) nextIntent = { ...pendingIntent };
           nextIntent.serviceType = pendingService;
-          nextIntent.serviceTypes = [pendingService];
+          nextIntent.serviceTypes =
+            pendingIntent && pendingIntent.serviceTypes.includes(pendingService)
+              ? pendingIntent.serviceTypes
+              : [pendingService];
           setIntent(nextIntent);
           setPendingService(null);
           
@@ -139,6 +148,7 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
           }
         } else if (isNo) {
           setPendingService(null);
+          pendingIntentRef.current = null;
           aiResponseText = responses.askService; // Ask for service again
         } else {
           // User said something else, try to re-extract
@@ -168,8 +178,30 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
           urgency: extracted.urgency === 'high' ? 'high' : (intent.urgency || extracted.urgency),
         };
 
-        // If we just found a NEW service type, ask for confirmation (while preserving any extracted city/area)
-        if (intent.serviceTypes.length === 0 && updatedIntent.serviceTypes.length > 0 && !isPlaceholder(updatedIntent.serviceTypes[0])) {
+        // Rule-based parser found no service at all: ask the Gemini backup parser,
+        // and treat its answer as a guess the user must confirm.
+        let aiGuessed = false;
+        if (intent.serviceTypes.length === 0 && (updatedIntent.serviceTypes.length === 0 || isPlaceholder(updatedIntent.serviceTypes[0]))) {
+          const ai = await aiParse(messageText);
+          if (ai) {
+            aiGuessed = true;
+            updatedIntent.serviceType = ai.service_types[0];
+            updatedIntent.serviceTypes = ai.service_types;
+            if (ai.city && isPlaceholder(updatedIntent.city)) updatedIntent.city = ai.city;
+            if (ai.area && isPlaceholder(updatedIntent.area)) updatedIntent.area = ai.area;
+          }
+        }
+
+        // Ask "did you mean X?" only when the service was guessed (misspelling or AI).
+
+        // A service the user named clearly is used straight away.
+        if (
+          intent.serviceTypes.length === 0 &&
+          updatedIntent.serviceTypes.length > 0 &&
+          !isPlaceholder(updatedIntent.serviceTypes[0]) &&
+          (extracted.serviceFuzzyMatched || aiGuessed)
+        ) {
+          pendingIntentRef.current = updatedIntent;
           setIntent(prev => ({
             ...prev,
             city: updatedIntent.city || prev.city,

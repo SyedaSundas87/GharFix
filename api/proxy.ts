@@ -6,6 +6,7 @@ import {
   handleQuality,
   handleProviderDashboard,
   handleTranscribe,
+  handleParse,
 } from './_lib/workflows.js';
 import {
   applyCors,
@@ -78,6 +79,9 @@ export default async function handler(req: any, res: any) {
         break;
       case 'khadmat-provider-dashboard':
         result = await handleProviderDashboard(payload);
+        break;
+      case 'khadmat-parse':
+        result = await handleParse(payload);
         break;
       case 'khadmat-transcribe':
         result = await handleTranscribe(payload);
