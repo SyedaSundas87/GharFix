@@ -307,6 +307,8 @@ function ProviderCard({ provider, isSelectedSlot, onSelectSlot, onBook, isTopMat
 
 export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchViewProps) {
   const [selectedBooking, setSelectedBooking] = useState<{ provider: string; slot: string } | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'wallet'>('cash');
+  const [simulateFailure, setSimulateFailure] = useState(false);
   const [showAllAlternatives, setShowAllAlternatives] = useState(false);
 
   const t = {
@@ -411,6 +413,8 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
       user_name: profile?.name || 'Guest User',
       user_email: profile?.email || '',
       alternatives,
+      payment_method: paymentMethod,
+      simulate_payment_failure: paymentMethod === 'wallet' && simulateFailure,
     };
 
     onBook?.(payload);
@@ -523,6 +527,23 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
         </p>
       </div>
 
+      {/* Payment method */}
+      <div className="bg-surface-container-low rounded-3xl p-4 border border-outline-variant/10 flex flex-wrap items-center gap-3 text-xs">
+        <span className="font-black text-outline uppercase tracking-widest text-[10px]">Payment</span>
+        {(['cash', 'wallet'] as const).map((m) => (
+          <button key={m} onClick={() => setPaymentMethod(m)}
+            className={`px-3 py-1.5 rounded-xl font-bold border ${paymentMethod === m ? 'bg-secondary text-white border-secondary' : 'border-outline-variant/30 text-on-surface-variant'}`}>
+            {m === 'cash' ? 'Cash on service' : 'JazzCash / Easypaisa (demo)'}
+          </button>
+        ))}
+        {paymentMethod === 'wallet' && (
+          <label className="flex items-center gap-1.5 text-on-surface-variant">
+            <input type="checkbox" checked={simulateFailure} onChange={(e) => setSimulateFailure(e.target.checked)} />
+            Simulate a failed payment
+          </label>
+        )}
+      </div>
+
       {/* Pricing Card */}
       {uiData.pricing_card.total > 0 && (
         <div className="bg-surface-container-low rounded-3xl p-5 shadow-lg border border-outline-variant/10">
@@ -535,6 +556,12 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
           </div>
           <p className="text-xs text-outline-variant mb-3">{t.disclaimer}</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">{renderPricingBreakdown()}</div>
+          {uiData.pricing_card.fairness && (
+            <div className="mt-3 pt-3 border-t border-outline-variant/20 space-y-1 text-[11px] text-on-surface-variant">
+              <p>✓ {uiData.pricing_card.fairness.customer}</p>
+              <p>✓ {uiData.pricing_card.fairness.provider}</p>
+            </div>
+          )}
         </div>
       )}
 

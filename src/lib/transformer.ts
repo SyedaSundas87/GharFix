@@ -9,6 +9,7 @@ export interface PricingCardData {
   currency: string;
   breakdown: PricingBreakdown[];
   badges: string[];
+  fairness?: { customer: string; provider: string };
 }
 
 export interface ProviderLocation {
@@ -268,7 +269,13 @@ export function transformMatchData(backendResponse: any): MatchViewData {
     total: result.pricing?.total_pkr || result.pricing?.total || 0,
     currency: result.pricing?.currency || 'PKR',
     breakdown,
-    badges: result.pricing?.labels?.surge_active ? ['Surge Active'] : [],
+    badges: [
+      ...(result.pricing?.labels?.surge_active ? ['Surge Active'] : []),
+      ...(result.pricing?.labels?.urgent ? ['Urgent'] : []),
+    ],
+    fairness: result.pricing?.fairness
+      ? { customer: String(result.pricing.fairness.customer), provider: String(result.pricing.fairness.provider) }
+      : undefined,
   };
 
   const mapProvider = (p: any, type: 'top_match' | 'alternative'): ProviderCardData => ({

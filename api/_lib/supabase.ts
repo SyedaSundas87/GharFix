@@ -294,7 +294,7 @@ export async function insertBooking(row: BookingRow): Promise<BookingRow> {
         b.provider_id === row.provider_id &&
         b.booking_date === row.booking_date &&
         b.slot === row.slot &&
-        (b.status === 'confirmed' || b.status === 'rescheduled')
+        (b.status === 'confirmed' || b.status === 'rescheduled' || b.status === 'payment_pending')
     )
   ) {
     throw new SlotTakenError();
@@ -352,6 +352,33 @@ export async function listFeedbackByProvider(providerId: string): Promise<Feedba
     if (rows !== null) return rows;
   }
   return memStore.feedback.filter((f) => f.provider_id === providerId);
+}
+
+/** Releases wallet-payment holds older than `holdMins` so their slots open up again. */
+export async function releaseExpiredPaymentHolds(holdMins: number): Promise<void> {
+  const cutoff = new Date(Date.now() - holdMins * 60 * 1000).toISOString();
+  for (const b of memStore.bookings) {
+    if (b.status === 'payment_pending' && b.created_at && b.created_at < cutoff) b.status = 'payment_expired';
+  }
+  if (isSupabaseConfigured()) {
+    await sbFetch('bookings', {
+      method: 'PATCH',
+      query: `status=eq.payment_pending&created_at=lt.${encodeURIComponent(cutoff)}`,
+      body: { status: 'payment_expired', updated_at: new Date().toISOString() },
+      prefer: 'return=minimal',
+    });
+  }
+}
+
+export async function getBookingById(bookingId: string): Promise<BookingRow | null> {
+  if (!bookingId) return null;
+  if (isSupabaseConfigured()) {
+    const rows = await sbFetch<BookingRow[]>('bookings', {
+      query: `booking_id=eq.${encodeURIComponent(bookingId)}&select=*&limit=1`,
+    });
+    if (rows !== null) return rows[0] || null;
+  }
+  return memStore.bookings.find((b) => b.booking_id === bookingId) || null;
 }
 
 export async function listAllBookings(): Promise<BookingRow[]> {
@@ -422,25 +449,71 @@ export async function promoteNextWaitlistEntry(
   return null;
 }
 
+const EVIDENCE_BUCKET = 'evidence';
+const STORAGE_PREFIX = `storage://${EVIDENCE_BUCKET}/`;
+
+/**
+ * Saves a photo/video. With Supabase configured, the file goes to the private
+ * "evidence" Storage bucket and the table only keeps its path.
+ */
 export async function insertEvidenceMedia(row: EvidenceMediaRow): Promise<EvidenceMediaRow> {
   if (!memStore.evidenceMedia) memStore.evidenceMedia = [];
-  memStore.evidenceMedia.push(row);
+  let saved = row;
   if (isSupabaseConfigured()) {
-    await sbFetch('evidence_media', {
-      method: 'POST',
-      body: row,
-      prefer: 'return=minimal',
-    });
+    const m = row.data_url.match(/^data:([\w.+-]+\/[\w.+-]+);base64,(.*)$/s);
+    if (m) {
+      const mime = m[1];
+      const ext = (mime.split('/')[1] || 'bin').replace('quicktime', 'mov').replace('jpeg', 'jpg');
+      const path = `${encodeURIComponent(row.booking_id)}/${row.media_id}.${ext}`;
+      const { url, key } = getSupabaseConfig();
+      try {
+        const res = await fetch(`${url}/storage/v1/object/${EVIDENCE_BUCKET}/${path}`, {
+          method: 'POST',
+          headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': mime, 'x-upsert': 'false' },
+          body: Buffer.from(m[2], 'base64'),
+        });
+        if (res.ok) {
+          saved = { ...row, mime_type: mime, data_url: `${STORAGE_PREFIX}${path}` };
+        } else {
+          console.warn(`[Supabase] evidence upload failed (${res.status}): ${await res.text()}`);
+        }
+      } catch (err: any) {
+        console.warn('[Supabase] evidence upload error:', err.message);
+      }
+    }
+    await sbFetch('evidence_media', { method: 'POST', body: saved, prefer: 'return=minimal' });
   }
-  return row;
+  memStore.evidenceMedia.push(row);
+  return saved;
 }
 
+/** Returns evidence with short-lived signed links for files kept in Storage. */
 export async function listEvidenceMediaByBooking(bookingId: string): Promise<EvidenceMediaRow[]> {
   if (isSupabaseConfigured()) {
     const rows = await sbFetch<EvidenceMediaRow[]>('evidence_media', {
       query: `booking_id=eq.${encodeURIComponent(bookingId)}&select=*`,
     });
-    if (rows !== null) return rows;
+    if (rows !== null) {
+      const { url, key } = getSupabaseConfig();
+      return Promise.all(
+        rows.map(async (r) => {
+          if (!r.data_url.startsWith(STORAGE_PREFIX)) return r;
+          const path = r.data_url.slice(STORAGE_PREFIX.length);
+          try {
+            const res = await fetch(`${url}/storage/v1/object/sign/${EVIDENCE_BUCKET}/${path}`, {
+              method: 'POST',
+              headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ expiresIn: 3600 }),
+            });
+            const json: any = res.ok ? await res.json() : null;
+            const signed = json?.signedURL || json?.signedUrl;
+            return { ...r, data_url: signed ? `${url}/storage/v1${signed}` : '' };
+          } catch {
+            return { ...r, data_url: '' };
+          }
+        })
+      );
+    }
   }
   if (!memStore.evidenceMedia) memStore.evidenceMedia = [];
   return memStore.evidenceMedia.filter((m) => m.booking_id === bookingId);

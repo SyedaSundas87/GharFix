@@ -13,6 +13,8 @@ interface ProviderDashViewProps {
 interface WF8Data {
   provider_id: string;
   provider_name: string;
+  is_new_provider?: boolean;
+  empty_state_message?: string | null;
   workload: {
     bookings_today: number;
     max_capacity: number;
@@ -27,7 +29,7 @@ interface WF8Data {
     total_earnings_pkr: number;
     avg_per_job_pkr: number;
     platform_avg_pkr: number;
-    earning_index: number;
+    earning_index: number | null;
     earning_fairness: string;
   };
   reputation: {
@@ -169,6 +171,11 @@ export function ProviderDashView({ appLanguage, providerId }: ProviderDashViewPr
             <p className="text-sm font-bold text-primary">{providerData.workload.utilization_rate_pct}%</p>
           </div>
         </div>
+        {providerData.empty_state_message && (
+          <div className="bg-amber-50 p-4 rounded-2xl border border-amber-200 text-xs font-medium text-amber-800">
+            {providerData.empty_state_message}
+          </div>
+        )}
         <div className="bg-primary/5 p-4 rounded-2xl border border-primary/10">
           <p className="text-xs font-medium text-on-surface-variant">
             You have <span className="font-bold text-primary">{providerData.workload.bookings_today}</span> confirmed bookings out of <span className="font-bold text-primary">{providerData.workload.max_capacity}</span> max capacity.

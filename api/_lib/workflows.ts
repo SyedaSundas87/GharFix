@@ -16,6 +16,8 @@ import {
   listBookingsByProviderAndDate,
   listBookingsByProvider,
   listAllBookings,
+  getBookingById,
+  releaseExpiredPaymentHolds,
   listBookingsByUserEmail,
   insertBooking,
   SlotTakenError,
@@ -213,7 +215,7 @@ const NEARBY_RADIUS_KM = 60;
  */
 async function openSlotsOn(p: ProviderRecord, date: string, travelBufferMins: number): Promise<{ slots: string[]; active: number }> {
   const bookings = await listBookingsByProviderAndDate(p.id, date);
-  const active = bookings.filter((b) => b.status === 'confirmed' || b.status === 'rescheduled');
+  const active = bookings.filter((b) => b.status === 'confirmed' || b.status === 'rescheduled' || b.status === 'payment_pending');
   const booked = new Set(active.map((b) => b.slot));
   const bookedMins = active.map((b) => slotToMinutes(b.slot));
   const earliest = date === getTodayDateString() ? pktNowMinutes() + 60 : -1;
@@ -249,6 +251,7 @@ async function scoreAndRankProvidersForService(
     preferredSlot?: string | null;
     preferredProviderId?: string | null;
     userEmail?: string | null;
+    urgency?: 'high' | 'normal';
   },
   targetDateInput?: string | null
 ) {
@@ -418,7 +421,9 @@ async function scoreAndRankProvidersForService(
       const surgeCharge = surgeActive ? Math.round(baseRate * 0.2) : 0;
       const demandCharge = Math.round(baseRate * demandMult);
       const distanceCost = Math.round(distanceKm * 50);
-      const subtotalBeforeDiscount = baseRate + complexityCharge + surgeCharge + demandCharge + distanceCost;
+      // Urgent / same-day jobs: +25% for the provider dropping other work.
+      const urgencyCharge = intentPrefs?.urgency === 'high' ? Math.round(baseRate * 0.25) : 0;
+      const subtotalBeforeDiscount = baseRate + complexityCharge + surgeCharge + demandCharge + distanceCost + urgencyCharge;
       const loyaltyDiscount = Math.round(subtotalBeforeDiscount * loyaltyRate);
       const totalPkr = Math.max(500, subtotalBeforeDiscount - loyaltyDiscount);
 
@@ -494,14 +499,34 @@ async function scoreAndRankProvidersForService(
             surge_charge: surgeCharge,
             demand_charge: demandCharge,
             distance_cost: distanceCost,
+            urgency_charge: urgencyCharge,
             loyalty_discount: loyaltyDiscount,
           },
+          fairness: (() => {
+            // Compare like with like: this provider's base rate vs the local average base rate.
+            const marketAvg = Math.round(avgBaseRate);
+            const diffPct = Math.round(((baseRate - marketAvg) / Math.max(1, marketAvg)) * 100);
+            const providerEarns = Math.round(totalPkr * 0.9);
+            const extras = [
+              complexityCharge ? 'job complexity' : '',
+              urgencyCharge ? 'urgency' : '',
+              surgeCharge ? 'peak hours' : '',
+              distanceCost ? `${distanceKm} km travel` : '',
+            ].filter(Boolean).join(', ');
+            const vsAvg = diffPct === 0 ? 'at' : diffPct < 0 ? `${Math.abs(diffPct)}% below` : `${diffPct}% above`;
+            return {
+              market_average_pkr: marketAvg,
+              customer: `Fair for you: base rate is ${vsAvg} the local average${extras ? `; extra charges are only for ${extras}` : ''}`,
+              provider: `Fair for the provider: they keep PKR ${providerEarns.toLocaleString()} (90%), including PKR ${distanceCost} travel${urgencyCharge ? ` and PKR ${urgencyCharge} urgency` : ''}`,
+            };
+          })(),
           labels: {
             surge_active: surgeActive,
             demand_level: demandLevel,
             loyalty_tier: loyaltyTier,
             budget_sensitive: highPriceSensitivity,
             complexity,
+            urgent: urgencyCharge > 0,
           },
           budget_note: budgetNote,
         },
@@ -583,6 +608,7 @@ export async function handleIntent(body: any) {
     preferredSlot: body.preferred_slot || null,
     preferredProviderId: body.preferred_provider_id || null,
     userEmail: body.user_email || null,
+    urgency: (body.urgency === 'high' ? 'high' : 'normal') as 'high' | 'normal',
   };
   const extractedContext = {
     complexity,
@@ -657,7 +683,7 @@ export async function handleIntent(body: any) {
       3,
       'Dynamic Price Estimation',
       `Quoted PKR ${topMatch._pricing.total_pkr.toLocaleString()}`,
-      `Base PKR ${topMatch._pricing.breakdown.base_rate} + Complexity PKR ${topMatch._pricing.breakdown.complexity_charge} + Demand PKR ${topMatch._pricing.breakdown.demand_charge} + Surge PKR ${topMatch._pricing.breakdown.surge_charge} + Distance PKR ${topMatch._pricing.breakdown.distance_cost} - Loyalty PKR ${topMatch._pricing.breakdown.loyalty_discount}.`,
+      `Base PKR ${topMatch._pricing.breakdown.base_rate} + Complexity PKR ${topMatch._pricing.breakdown.complexity_charge} + Demand PKR ${topMatch._pricing.breakdown.demand_charge} + Surge PKR ${topMatch._pricing.breakdown.surge_charge} + Distance PKR ${topMatch._pricing.breakdown.distance_cost} + Urgency PKR ${topMatch._pricing.breakdown.urgency_charge} - Loyalty PKR ${topMatch._pricing.breakdown.loyalty_discount}.`,
       topMatch._pricing.breakdown
     ),
   ];
@@ -679,116 +705,42 @@ export async function handleIntent(body: any) {
 
 // ─── WF2: Booking Confirmation Handler ────────────────────────────────────────
 
-export async function handleBooking(body: any) {
-  const action = body.action || 'book';
-  const providerId = body.provider_id || 'prov_default';
-  const providerName = body.provider_name || 'Verified Provider';
-  const serviceType = body.service_type || 'Home Service';
-  const location = body.location || 'Pakistan';
-  const pricePkr = Number(body.price_pkr) || 1200;
-  const slot = toSlot24(body.slot || '14:00');
-  const bookingDate = body.booking_date || getTodayDateString();
-  const userName = body.user_name || 'Guest User';
-  const userEmail = body.user_email || '';
-  const travelBufferMins = Number(body.travel_buffer_mins) || 30;
+const PAYMENT_HOLD_MINS = 15;
 
-  if (action === 'join_waitlist') {
-    const waitlistId = generateId('WL');
-    const row = await insertWaitlist({
-      waitlist_id: waitlistId,
-      provider_id: providerId,
-      provider_name: providerName,
-      service_type: serviceType,
-      location,
-      booking_date: bookingDate,
-      slot,
-      user_name: userName,
-      user_email: userEmail,
-      status: 'waiting',
-      created_at: new Date().toISOString(),
-    });
-    return {
-      status: 'waitlisted',
-      waitlist_id: waitlistId,
-      entry: row,
-      message: `Added to waitlist for ${providerName} at ${formatSlotLabel(slot)} on ${bookingDate}. You will be auto-promoted if a slot opens.`,
-    };
-  }
+function paymentFailedResponse(bookingId: string, heldSinceIso?: string) {
+  const since = heldSinceIso ? new Date(heldSinceIso).getTime() : Date.now();
+  const expires = new Date(since + PAYMENT_HOLD_MINS * 60 * 1000);
+  return {
+    status: 'payment_failed',
+    booking_id: bookingId,
+    hold_expires_at: expires.toISOString(),
+    hold_minutes: PAYMENT_HOLD_MINS,
+    message: `Your payment didn't go through. We're holding this slot for ${PAYMENT_HOLD_MINS} minutes: retry the payment, pay cash on service instead, or release the slot.`,
+  };
+}
 
-  // Only real providers, real slots, and not in the past (Pakistan time).
-  const providerRecord = await getProviderById(providerId);
-  if (!providerRecord) {
-    return { status: 'validation_error', message: 'This provider is no longer available. Please search again.' };
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate) || bookingDate < getTodayDateString()) {
-    return { status: 'validation_error', message: 'Please pick a date from today onwards.' };
-  }
-  if (Array.isArray(providerRecord.availability_slots) && !providerRecord.availability_slots.includes(slot)) {
-    return { status: 'validation_error', message: `${providerName} doesn't work at ${formatSlotLabel(slot)}. Please pick one of the shown slots.` };
-  }
-  if (bookingDate === getTodayDateString() && slotToMinutes(slot) < pktNowMinutes() + 30) {
-    return { status: 'slot_taken', waitlist_available: false, message: `${formatSlotLabel(slot)} today has already passed. Please pick a later slot.` };
-  }
+interface ConfirmationCtx {
+  bookingId: string;
+  serviceType: string;
+  providerId: string;
+  providerName: string;
+  bookingDate: string;
+  slot: string;
+  slotLabel: string;
+  location: string;
+  pricePkr: number;
+  userName: string;
+  travelBufferMins: number;
+  activeCount: number;
+  paymentMethod: 'cash' | 'wallet';
+}
 
-  // Check real-time slot conflict & travel-time buffer between consecutive slots
-  const existing = await listBookingsByProviderAndDate(providerId, bookingDate);
-  const activeExisting = existing.filter(
-    (b) => b.status === 'confirmed' || b.status === 'rescheduled'
-  );
-  const conflict = activeExisting.find((b) => b.slot === slot);
-
-  if (conflict) {
-    return {
-      status: 'slot_taken',
-      waitlist_available: true,
-      message: `${formatSlotLabel(slot)} with ${providerName} on ${bookingDate} was just booked. Please pick another slot or join the waitlist.`,
-    };
-  }
-
-  const reqMins = slotToMinutes(slot);
-  const bufferConflict = activeExisting.find(
-    (b) => Math.abs(slotToMinutes(b.slot) - reqMins) < travelBufferMins + 45
-  );
-  if (bufferConflict) {
-    return {
-      status: 'slot_taken',
-      reason: 'travel_buffer_conflict',
-      travel_buffer_mins: travelBufferMins,
-      waitlist_available: true,
-      message: `${formatSlotLabel(slot)} conflicts with ${providerName}'s ${travelBufferMins}-min travel buffer from their ${formatSlotLabel(bufferConflict.slot)} booking. Please pick another slot.`,
-    };
-  }
-
-  const bookingId = generateId('BK');
-  const slotLabel = formatSlotLabel(slot);
-
-  try {
-    await insertBooking({
-      booking_id: bookingId,
-      provider_id: providerId,
-      provider_name: providerName,
-      service_type: serviceType,
-      location,
-      booking_date: bookingDate,
-      slot,
-      slot_label: slotLabel,
-      price_pkr: pricePkr,
-      user_name: userName,
-      user_email: userEmail,
-      status: 'confirmed',
-      tracking_stage: 'confirmed',
-    });
-  } catch (err) {
-    if (err instanceof SlotTakenError) {
-      return {
-        status: 'slot_taken',
-        waitlist_available: true,
-        message: `${formatSlotLabel(slot)} with ${providerName} on ${bookingDate} was just booked. Please pick another slot or join the waitlist.`,
-      };
-    }
-    throw err;
-  }
-
+function buildBookingConfirmation(ctx: ConfirmationCtx) {
+  const {
+    bookingId, serviceType, providerId, providerName, bookingDate, slot, slotLabel,
+    location, pricePkr, userName, travelBufferMins, activeCount, paymentMethod,
+  } = ctx;
+  const paymentLabel = paymentMethod === 'wallet' ? 'Paid by Wallet (JazzCash/Easypaisa demo)' : 'Cash on Service';
   const whatsappSummary = [
     `*GharFix Booking Confirmed!*`,
     `Booking ID: ${bookingId}`,
@@ -796,7 +748,7 @@ export async function handleBooking(body: any) {
     `Provider: ${providerName}`,
     `Date & Time: ${bookingDate} at ${slotLabel}`,
     `Location: ${location}`,
-    `Estimated Cost: PKR ${pricePkr.toLocaleString()} (Cash on Service)`,
+    `Estimated Cost: PKR ${pricePkr.toLocaleString()} (${paymentLabel})`,
   ].join('\n');
 
   const startIso = `${bookingDate}T${slot.length === 5 ? slot : '14:00'}:00+05:00`;
@@ -840,7 +792,7 @@ export async function handleBooking(body: any) {
       1,
       'Scheduling & Travel-Buffer Verification',
       `Verified slot ${slotLabel} on ${bookingDate} with ${travelBufferMins}-min travel buffer`,
-      `Checked ${activeExisting.length} active booking(s) for ${providerName}; no overlap or travel-buffer collision detected.`,
+      `Checked ${activeCount} active booking(s) for ${providerName}; no overlap or travel-buffer collision detected.`,
       { provider_id: providerId, slot, booking_date: bookingDate, travel_buffer_mins: travelBufferMins }
     ),
     createTraceStep(
@@ -866,7 +818,7 @@ export async function handleBooking(body: any) {
     },
     payment: {
       estimated_pkr: pricePkr,
-      method: 'Cash on Service',
+      method: paymentLabel,
       note: 'Final amount is confirmed after on-site inspection and completion.',
     },
     customer: userName,
@@ -877,13 +829,176 @@ export async function handleBooking(body: any) {
     next_steps: [
       `${providerName} has been assigned and notified of your location (${location}).`,
       `Use Track Live Service to follow arrival, inspection checklist, and rating.`,
-      `Pay PKR ${pricePkr.toLocaleString()} in cash upon satisfactory completion.`,
+      paymentMethod === 'wallet'
+        ? `PKR ${pricePkr.toLocaleString()} paid by wallet. Any change after inspection is settled on site.`
+        : `Pay PKR ${pricePkr.toLocaleString()} in cash upon satisfactory completion.`,
     ],
     simulated_whatsapp: whatsappSummary,
     simulated_calendar_event: simulatedCalendarEvent,
     scheduled_reminders: scheduledReminders,
     antigravity_traces: antigravityTraces,
   };
+}
+
+export async function handleBooking(body: any) {
+  const action = body.action || 'book';
+  const providerId = body.provider_id || 'prov_default';
+  const providerName = body.provider_name || 'Verified Provider';
+  const serviceType = body.service_type || 'Home Service';
+  const location = body.location || 'Pakistan';
+  const pricePkr = Number(body.price_pkr) || 1200;
+  const slot = toSlot24(body.slot || '14:00');
+  const bookingDate = body.booking_date || getTodayDateString();
+  const userName = body.user_name || 'Guest User';
+  const userEmail = body.user_email || '';
+  const travelBufferMins = Number(body.travel_buffer_mins) || 30;
+  const paymentMethod: 'cash' | 'wallet' = body.payment_method === 'wallet' ? 'wallet' : 'cash';
+  // Demo payment gateway: succeeds unless the app asks it to simulate a failure.
+  const paymentSucceeds = () => body.simulate_payment_failure !== true;
+
+  await releaseExpiredPaymentHolds(PAYMENT_HOLD_MINS);
+
+  // A booking whose wallet payment failed is held for PAYMENT_HOLD_MINS:
+  // the customer can retry, switch to cash, or let it go.
+  if (action === 'retry_payment' || action === 'pay_cash' || action === 'release_hold') {
+    const held = await getBookingById(body.booking_id);
+    if (!held || held.status !== 'payment_pending') {
+      return {
+        status: 'validation_error',
+        message: 'This payment hold has expired and the slot was released. Please book again.',
+      };
+    }
+    if (action === 'release_hold') {
+      await updateBooking(held.booking_id, { status: 'payment_expired', cancellation_reason: 'released_by_customer' });
+      return { status: 'released', booking_id: held.booking_id, message: 'The slot has been released.' };
+    }
+    if (action === 'retry_payment' && !paymentSucceeds()) {
+      return paymentFailedResponse(held.booking_id, held.created_at);
+    }
+    const method = action === 'pay_cash' ? 'cash' : 'wallet';
+    await updateBooking(held.booking_id, { status: 'confirmed' });
+    return buildBookingConfirmation({
+      bookingId: held.booking_id,
+      serviceType: held.service_type,
+      providerId: held.provider_id,
+      providerName: held.provider_name,
+      bookingDate: held.booking_date,
+      slot: held.slot,
+      slotLabel: formatSlotLabel(held.slot),
+      location: held.location,
+      pricePkr: held.price_pkr,
+      userName: held.user_name || userName,
+      travelBufferMins,
+      activeCount: 0,
+      paymentMethod: method,
+    });
+  }
+
+  if (action === 'join_waitlist') {
+    const waitlistId = generateId('WL');
+    const row = await insertWaitlist({
+      waitlist_id: waitlistId,
+      provider_id: providerId,
+      provider_name: providerName,
+      service_type: serviceType,
+      location,
+      booking_date: bookingDate,
+      slot,
+      user_name: userName,
+      user_email: userEmail,
+      status: 'waiting',
+      created_at: new Date().toISOString(),
+    });
+    return {
+      status: 'waitlisted',
+      waitlist_id: waitlistId,
+      entry: row,
+      message: `Added to waitlist for ${providerName} at ${formatSlotLabel(slot)} on ${bookingDate}. You will be auto-promoted if a slot opens.`,
+    };
+  }
+
+  // Only real providers, real slots, and not in the past (Pakistan time).
+  const providerRecord = await getProviderById(providerId);
+  if (!providerRecord) {
+    return { status: 'validation_error', message: 'This provider is no longer available. Please search again.' };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate) || bookingDate < getTodayDateString()) {
+    return { status: 'validation_error', message: 'Please pick a date from today onwards.' };
+  }
+  if (Array.isArray(providerRecord.availability_slots) && !providerRecord.availability_slots.includes(slot)) {
+    return { status: 'validation_error', message: `${providerName} doesn't work at ${formatSlotLabel(slot)}. Please pick one of the shown slots.` };
+  }
+  if (bookingDate === getTodayDateString() && slotToMinutes(slot) < pktNowMinutes() + 30) {
+    return { status: 'slot_taken', waitlist_available: false, message: `${formatSlotLabel(slot)} today has already passed. Please pick a later slot.` };
+  }
+
+  // Check real-time slot conflict & travel-time buffer between consecutive slots
+  const existing = await listBookingsByProviderAndDate(providerId, bookingDate);
+  const activeExisting = existing.filter(
+    (b) => b.status === 'confirmed' || b.status === 'rescheduled' || b.status === 'payment_pending'
+  );
+  const conflict = activeExisting.find((b) => b.slot === slot);
+
+  if (conflict) {
+    return {
+      status: 'slot_taken',
+      waitlist_available: true,
+      message: `${formatSlotLabel(slot)} with ${providerName} on ${bookingDate} was just booked. Please pick another slot or join the waitlist.`,
+    };
+  }
+
+  const reqMins = slotToMinutes(slot);
+  const bufferConflict = activeExisting.find(
+    (b) => Math.abs(slotToMinutes(b.slot) - reqMins) < travelBufferMins + 45
+  );
+  if (bufferConflict) {
+    return {
+      status: 'slot_taken',
+      reason: 'travel_buffer_conflict',
+      travel_buffer_mins: travelBufferMins,
+      waitlist_available: true,
+      message: `${formatSlotLabel(slot)} conflicts with ${providerName}'s ${travelBufferMins}-min travel buffer from their ${formatSlotLabel(bufferConflict.slot)} booking. Please pick another slot.`,
+    };
+  }
+
+  const bookingId = generateId('BK');
+  const slotLabel = formatSlotLabel(slot);
+  const paymentFailed = paymentMethod === 'wallet' && !paymentSucceeds();
+
+  try {
+    await insertBooking({
+      booking_id: bookingId,
+      provider_id: providerId,
+      provider_name: providerName,
+      service_type: serviceType,
+      location,
+      booking_date: bookingDate,
+      slot,
+      slot_label: slotLabel,
+      price_pkr: pricePkr,
+      user_name: userName,
+      user_email: userEmail,
+      status: paymentFailed ? 'payment_pending' : 'confirmed',
+      tracking_stage: 'confirmed',
+      created_at: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (err instanceof SlotTakenError) {
+      return {
+        status: 'slot_taken',
+        waitlist_available: true,
+        message: `${formatSlotLabel(slot)} with ${providerName} on ${bookingDate} was just booked. Please pick another slot or join the waitlist.`,
+      };
+    }
+    throw err;
+  }
+
+  if (paymentFailed) return paymentFailedResponse(bookingId, new Date().toISOString());
+
+  return buildBookingConfirmation({
+    bookingId, serviceType, providerId, providerName, bookingDate, slot, slotLabel, location,
+    pricePkr, userName, travelBufferMins, activeCount: activeExisting.length, paymentMethod,
+  });
 }
 
 // ─── WF4: Cancel & Auto-Reschedule Handler ────────────────────────────────────
@@ -1093,40 +1208,49 @@ export async function handleReschedule(body: any) {
 export async function handleDispute(body: any) {
   const disputeId = generateId('DSP');
   const disputeType = body.dispute_type || 'quality_complaint';
-  const providerId = body.provider_id || 'N/A';
-  const providerName = body.provider_name || 'Provider';
   const bookingId = body.booking_id || 'N/A';
-  const quotedPkr = Number(body.price_pkr || body.quoted_pkr) || 1500;
-  const chargedPkr = Number(body.charged_pkr || body.final_price_pkr) || quotedPkr;
+
+  // Use the saved booking's provider and quoted price, not what the app sends.
+  const booking = bookingId !== 'N/A' ? await getBookingById(bookingId) : null;
+  const providerId = booking?.provider_id || body.provider_id || 'N/A';
+  const providerName = booking?.provider_name || body.provider_name || 'Provider';
+  const quotedPkr = booking?.price_pkr || Number(body.price_pkr || body.quoted_pkr) || 1500;
+  const chargedPkr = Number(body.charged_pkr || body.final_price_pkr) || booking?.final_price_pkr || quotedPkr;
   const overrunMinutes = Number(body.overrun_minutes) || 0;
+  const extraCharged = Math.max(0, chargedPkr - quotedPkr);
 
   const isOverrun = ['overrun', 'time_overrun', 'cost_overrun'].includes(disputeType);
   const escalated = ['no_show', 'price_disagreement', 'provider_cancelled', 'overrun', 'time_overrun', 'cost_overrun'].includes(disputeType);
 
-  // Overrun calculation & fair cap
   let overrunResolution: Record<string, any> | undefined;
   let refundAmount = 0;
   let refundReason = '';
 
   if (isOverrun) {
-    const extraCharged = Math.max(0, chargedPkr - quotedPkr);
+    // Up to 15% over the quote is allowed for a job that ran long; anything above that is refunded.
     const fairCap = Math.round(quotedPkr * 0.15);
-    const waivedAmount = extraCharged > fairCap ? extraCharged - fairCap : Math.round(quotedPkr * 0.15);
-    refundAmount = Math.max(200, waivedAmount);
-    refundReason = `Overrun protection (${overrunMinutes || 45} mins / PKR ${extraCharged} overage capped at 15%)`;
+    refundAmount = Math.max(0, extraCharged - fairCap);
+    refundReason = refundAmount > 0
+      ? `Overrun protection: PKR ${extraCharged} over quote, PKR ${fairCap} (15%) allowed, PKR ${refundAmount} refunded`
+      : '';
     overrunResolution = {
       quoted_pkr: quotedPkr,
       charged_pkr: chargedPkr,
-      overrun_minutes: overrunMinutes || 45,
+      overrun_minutes: overrunMinutes,
       fair_cap_pkr: fairCap,
       waived_or_refunded_pkr: refundAmount,
+      note: extraCharged === 0
+        ? 'You were charged the quoted price, so there is nothing to refund.'
+        : refundAmount === 0
+        ? `The extra PKR ${extraCharged} is within the 15% allowed for longer jobs.`
+        : undefined,
     };
   } else if (disputeType === 'no_show' || disputeType === 'provider_cancelled') {
     refundAmount = quotedPkr;
-    refundReason = `100% automated refund for ${disputeType.replace('_', ' ')}`;
+    refundReason = `Full refund for ${disputeType.replace('_', ' ')}`;
   } else if (disputeType === 'price_disagreement') {
-    refundAmount = Math.max(250, Math.abs(chargedPkr - quotedPkr) || Math.round(quotedPkr * 0.25));
-    refundReason = 'Price disagreement adjustment credit';
+    refundAmount = extraCharged;
+    refundReason = refundAmount > 0 ? `Refund of PKR ${extraCharged} charged above the quote` : '';
   } else if (body.request_refund) {
     refundAmount = Math.round(quotedPkr * 0.3);
     refundReason = 'Service quality partial refund';
@@ -1147,24 +1271,36 @@ export async function handleDispute(body: any) {
         })
       : null;
 
-  // Blacklist enforcement on critical no-show, explicit flag, or >= 2 prior disputes
+  // Blacklist only after repeated serious problems; one complaint goes to human review.
+  const SERIOUS = new Set(['no_show', 'price_disagreement', 'overrun', 'time_overrun', 'cost_overrun']);
   const priorDisputes = providerId !== 'N/A' ? await listDisputesByProvider(providerId) : [];
-  const shouldBlacklist =
-    providerId !== 'N/A' &&
-    (disputeType === 'no_show' || body.blacklist_provider === true || priorDisputes.length >= 2);
+  // Count separate bookings, so several complaints about one job count once.
+  const seriousBookings = new Set(priorDisputes.filter((d) => SERIOUS.has(d.dispute_type)).map((d) => d.booking_id));
+  const noShowBookings = new Set(priorDisputes.filter((d) => d.dispute_type === 'no_show').map((d) => d.booking_id));
+  if (SERIOUS.has(disputeType)) seriousBookings.add(bookingId);
+  if (disputeType === 'no_show') noShowBookings.add(bookingId);
+  const seriousTotal = seriousBookings.size;
+  const noShowTotal = noShowBookings.size;
+  const shouldBlacklist = providerId !== 'N/A' && (noShowTotal >= 2 || seriousTotal >= 3);
 
   const blacklistEntry = shouldBlacklist
     ? await blacklistProvider({
         provider_id: providerId,
         provider_name: providerName,
-        reason: `Auto-blacklisted due to ${disputeType} (prior disputes: ${priorDisputes.length})`,
+        reason: `Suspended after ${noShowTotal >= 2 ? `${noShowTotal} no-shows` : `${seriousTotal} serious complaints`}`,
         dispute_id: disputeId,
         blacklisted_at: new Date().toISOString(),
       })
     : null;
 
+  const noRefundNote =
+    !refund && (isOverrun || disputeType === 'price_disagreement') && extraCharged === 0
+      ? ' You were charged the quoted price, so no refund is due.'
+      : !refund && isOverrun
+      ? ` The extra PKR ${extraCharged} is within the 15% allowed for longer jobs.`
+      : '';
   const customerMessage = escalated
-    ? `Ticket ${disputeId} has been escalated to our senior resolution team.${refund ? ` Refund ${refund.refund_id} (PKR ${refund.amount_pkr}) approved.` : ''}${blacklistEntry ? ` ${providerName} has been suspended from matching.` : ''}`
+    ? `Ticket ${disputeId} has been escalated to our senior resolution team.${refund ? ` Refund ${refund.refund_id} (PKR ${refund.amount_pkr}) approved.` : noRefundNote}${blacklistEntry ? ` ${providerName} has been suspended from matching.` : ''}`
     : `Dispute ${disputeId} has been logged and resolved with a service quality review for ${providerName}.`;
 
   await insertDispute({
@@ -1197,11 +1333,11 @@ export async function handleDispute(body: any) {
     createTraceStep(
       3,
       'Blacklist & Safety Enforcement',
-      blacklistEntry ? `Blacklisted ${providerName} (${providerId})` : 'Provider remains active with warning',
+      blacklistEntry ? `Suspended ${providerName} (${providerId})` : 'Provider stays active; complaint sent for human review',
       blacklistEntry
         ? blacklistEntry.reason
-        : `Prior disputes (${priorDisputes.length}) below auto-blacklist threshold.`,
-      { blacklisted: !!blacklistEntry, prior_disputes: priorDisputes.length }
+        : `Serious complaints: ${seriousTotal} (suspend at 3), no-shows: ${noShowTotal} (suspend at 2).`,
+      { blacklisted: !!blacklistEntry, serious_complaints: seriousTotal, no_shows: noShowTotal }
     ),
   ];
 
@@ -1406,31 +1542,38 @@ export async function handleProviderDashboard(body: any) {
   const completedBookings = bookings.filter((b) => b.status === 'completed');
   const cancelledBookings = bookings.filter((b) => b.status === 'cancelled');
 
-  const totalCompletedJobs = completedBookings.length > 0 ? completedBookings.length : 12;
-  const totalEarningsPkr =
-    completedBookings.length > 0
-      ? completedBookings.reduce((sum, b) => sum + Number(b.final_price_pkr || b.price_pkr || 1200), 0)
-      : (provider?.base_rate_pkr || 1300) * 12;
+  // Real figures only. A new provider sees zeros and an empty state, not sample numbers.
+  const totalCompletedJobs = completedBookings.length;
+  const totalEarningsPkr = completedBookings.reduce(
+    (sum, b) => sum + Number(b.final_price_pkr || b.price_pkr || 0),
+    0
+  );
+  const avgPerJob = totalCompletedJobs > 0 ? Math.round(totalEarningsPkr / totalCompletedJobs) : 0;
 
-  const avgPerJob = Math.round(totalEarningsPkr / totalCompletedJobs);
-  const platformAvg = 1450;
-  const earningIndex = Number((avgPerJob / platformAvg).toFixed(2));
+  const allPlatformBookings = await listAllBookings();
+  const platformCompleted = allPlatformBookings.filter(
+    (b) => b.status === 'completed' && normalizeStr(b.service_type) === normalizeStr(provider?.service_type || '')
+  );
+  const platformAvg =
+    platformCompleted.length > 0
+      ? Math.round(platformCompleted.reduce((s2, b) => s2 + Number(b.final_price_pkr || b.price_pkr || 0), 0) / platformCompleted.length)
+      : provider?.base_rate_pkr || 0;
+  const earningIndex = avgPerJob > 0 && platformAvg > 0 ? Number((avgPerJob / platformAvg).toFixed(2)) : null;
 
   const avgRating =
     feedbackRows.length > 0
       ? Number((feedbackRows.reduce((s, f) => s + f.rating, 0) / feedbackRows.length).toFixed(2))
-      : provider?.rating || 4.8;
+      : Number(provider?.rating || 0);
 
-  const totalRatings = (provider?.review_count || 24) + feedbackRows.length;
+  const totalRatings = (provider?.review_count || 0) + feedbackRows.length;
   const cancellationRate =
     bookings.length > 0
       ? Number(((cancelledBookings.length / bookings.length) * 100).toFixed(1))
-      : provider?.cancellation_rate || 2.0;
+      : 0;
 
   const utilizationPct = Math.min(100, Math.round((todayConfirmed.length / maxCapacity) * 100));
 
-  // Live Demand Forecasting from platform bookings for this service & city
-  const allPlatformBookings = await listAllBookings();
+  // Live demand from real platform bookings for this service & city
   const svcNorm = normalizeStr(provider?.service_type || '');
   const cityNorm = normalizeStr(provider?.city || '');
   const matchingActive = allPlatformBookings.filter(
@@ -1453,7 +1596,7 @@ export async function handleProviderDashboard(body: any) {
   const predictedPeakWindows = [
     {
       window: '09:00 – 12:00 (Morning)',
-      expected_requests: Math.max(2, morningCount + 2),
+      expected_requests: morningCount,
       surge_multiplier: 1.2,
       recommended_action: openSlots.some((s) => slotToMinutes(s) < 720)
         ? 'Keep morning slots open for +20% peak surge'
@@ -1461,27 +1604,34 @@ export async function handleProviderDashboard(body: any) {
     },
     {
       window: '12:00 – 16:00 (Afternoon)',
-      expected_requests: Math.max(1, afternoonCount + 1),
+      expected_requests: afternoonCount,
       surge_multiplier: 1.0,
       recommended_action: 'Offer budget/off-peak slots to fill idle hours',
     },
     {
       window: '16:00 – 20:00 (Evening)',
-      expected_requests: Math.max(3, eveningCount + 3),
+      expected_requests: eveningCount,
       surge_multiplier: 1.2,
       recommended_action: 'Highest conversion window (+20% PKT surge)',
     },
   ];
 
-  const next24hProjectedJobs = Math.min(
-    maxCapacity,
-    Math.max(todayConfirmed.length + 1, Math.round(matchingActive.length * 0.6 + 2))
+  // Jobs already booked for today and tomorrow.
+  const tomorrow = addDays(today, 1);
+  const upcoming = bookings.filter(
+    (b) => (b.booking_date === today || b.booking_date === tomorrow) && (b.status === 'confirmed' || b.status === 'rescheduled')
   );
-  const projectedEarningsPkr = next24hProjectedJobs * avgPerJob;
+  const next24hProjectedJobs = upcoming.length;
+  const projectedEarningsPkr = upcoming.reduce((s2, b) => s2 + Number(b.price_pkr || 0), 0);
+  const isNewProvider = bookings.length === 0;
 
   return {
     provider_id: providerId,
     provider_name: provider?.name || `Provider (${providerId})`,
+    is_new_provider: isNewProvider,
+    empty_state_message: isNewProvider
+      ? 'No jobs yet. Keep your slots open and your first bookings will show up here.'
+      : null,
     workload: {
       bookings_today: todayConfirmed.length,
       max_capacity: maxCapacity,
@@ -1497,7 +1647,7 @@ export async function handleProviderDashboard(body: any) {
       avg_per_job_pkr: avgPerJob,
       platform_avg_pkr: platformAvg,
       earning_index: earningIndex,
-      earning_fairness: earningIndex >= 0.95 ? 'OPTIMAL' : 'BELOW AVG',
+      earning_fairness: earningIndex === null ? 'NO JOBS YET' : earningIndex >= 0.95 ? 'OPTIMAL' : 'BELOW AVG',
     },
     reputation: {
       avg_rating: avgRating,
@@ -1517,7 +1667,7 @@ export async function handleProviderDashboard(body: any) {
       predicted_peak_windows: predictedPeakWindows,
     },
     optimization_tips: [
-      `Live forecast (${currentDemandLevel.toUpperCase()} demand): ${matchingActive.length} active request(s) today in ${provider?.city || 'your area'}; projected ${next24hProjectedJobs} jobs (~PKR ${projectedEarningsPkr.toLocaleString()}) in next 24h.`,
+      `${currentDemandLevel.toUpperCase()} demand: ${matchingActive.length} booking(s) today for ${provider?.service_type || 'your service'} in ${provider?.city || 'your area'}; you have ${next24hProjectedJobs} job(s) booked for today and tomorrow (PKR ${projectedEarningsPkr.toLocaleString()}).`,
       `Keep ${openSlots.slice(0, 2).map(formatSlotLabel).join(' & ') || 'evening'} slots open for peak demand (+20% surge earnings).`,
       'Complete the 5-step arrival checklist with final photo proof to unlock top search ranking.',
     ],

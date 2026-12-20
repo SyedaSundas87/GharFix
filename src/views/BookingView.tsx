@@ -22,6 +22,8 @@ export interface BookingPayload {
   user_name?: string;
   user_email?: string;
   alternatives?: any[];
+  payment_method?: 'cash' | 'wallet';
+  simulate_payment_failure?: boolean;
 }
 
 interface BookingViewProps {
@@ -74,7 +76,10 @@ function formatSlotLabel(time: string) {
 }
 
 export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingViewProps) {
-  const [phase, setPhase] = useState<'loading' | 'success' | 'slot_taken' | 'error'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'success' | 'slot_taken' | 'error' | 'payment_failed'>('loading');
+  const [heldBookingId, setHeldBookingId] = useState<string | null>(null);
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [copied, setCopied] = useState(false);
@@ -163,7 +168,12 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
       console.log('Booking response:', json);
       console.log('Alternatives for storage:', alternativesForStorage?.length ?? 0);
 
-      if (json.status === 'slot_taken') {
+      if (json.status === 'payment_failed') {
+        setHeldBookingId(json.booking_id);
+        setHoldExpiresAt(json.hold_expires_at || null);
+        setErrorMsg(json.message || 'Payment failed.');
+        setPhase('payment_failed');
+      } else if (json.status === 'slot_taken') {
         setErrorMsg(json.message || 'Yeh slot abhi available nahi.');
         setPhase('slot_taken');
       } else if (json.status === 'confirmed' || json.booking_id) {
@@ -187,6 +197,41 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
       console.error('Booking error:', err);
       setErrorMsg('Network error. Please try again.');
       setPhase('error');
+    }
+  };
+
+  // Retry the wallet payment, switch to cash, or release a held slot.
+  const handleHoldAction = async (action: 'retry_payment' | 'pay_cash' | 'release_hold') => {
+    if (!heldBookingId || !payload) return;
+    setPayBusy(true);
+    try {
+      const res = await fetch(getApiUrl('/api/proxy'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: 'khadmat-booking',
+          action,
+          booking_id: heldBookingId,
+          simulate_payment_failure: false,
+        }),
+      });
+      const json = await res.json();
+      if (json.status === 'confirmed') {
+        setReceipt(json);
+        saveBookingToStorage(json, { ...payload, alternatives: payload.alternatives ?? [] });
+        setPhase('success');
+      } else if (json.status === 'released') {
+        onBack();
+      } else if (json.status === 'payment_failed') {
+        setErrorMsg(json.message);
+      } else {
+        setErrorMsg(json.message || 'Something went wrong.');
+        setPhase('error');
+      }
+    } catch {
+      setErrorMsg('Network error. Please try again.');
+    } finally {
+      setPayBusy(false);
     }
   };
 
@@ -222,6 +267,43 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
               <div className="h-3 bg-surface-variant rounded-full animate-pulse" style={{ width: `${w * 0.35}%` }} />
             </div>
           ))}
+        </div>
+      </motion.div>
+    );
+  }
+
+  // ─── Payment Failed (slot held) ─────────────────────────────────────────────
+  if (phase === 'payment_failed') {
+    const until = holdExpiresAt
+      ? new Date(holdExpiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : '';
+    return (
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="flex flex-col items-center justify-center min-h-[65vh] text-center space-y-5 px-6"
+      >
+        <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center">
+          <AlertCircle className="w-10 h-10 text-amber-600" />
+        </div>
+        <div className="space-y-2">
+          <p className="text-on-surface font-black text-xl">Payment Didn't Go Through</p>
+          <p className="text-on-surface-variant text-sm leading-relaxed max-w-xs mx-auto">{errorMsg}</p>
+          {until && <p className="text-xs font-bold text-amber-700">Slot held until {until}</p>}
+        </div>
+        <div className="w-full max-w-xs space-y-2">
+          <button disabled={payBusy} onClick={() => handleHoldAction('retry_payment')}
+            className="w-full py-4 bg-primary text-white rounded-2xl font-black text-sm shadow-lg shadow-primary/20 active:scale-95 transition-all disabled:opacity-50">
+            {payBusy ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Retry Payment'}
+          </button>
+          <button disabled={payBusy} onClick={() => handleHoldAction('pay_cash')}
+            className="w-full py-3 bg-surface-container-low text-on-surface rounded-2xl font-bold text-sm border border-outline-variant/30 active:scale-95 transition-all disabled:opacity-50">
+            Pay Cash on Service Instead
+          </button>
+          <button disabled={payBusy} onClick={() => handleHoldAction('release_hold')}
+            className="w-full py-2 text-on-surface-variant text-xs font-bold underline disabled:opacity-50">
+            Release the slot
+          </button>
         </div>
       </motion.div>
     );

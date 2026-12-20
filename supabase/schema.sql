@@ -143,7 +143,7 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
 -- Double-booking lock: one active booking per provider, date and slot.
 CREATE UNIQUE INDEX IF NOT EXISTS bookings_one_active_per_slot
   ON public.bookings (provider_id, booking_date, slot)
-  WHERE status IN ('confirmed', 'rescheduled');
+  WHERE status IN ('confirmed', 'rescheduled', 'payment_pending');
 
 -- 5. Seed Initial Pakistani Home Service Providers
 INSERT INTO public.providers (id, name, service_type, city, area, address, lat, lng, rating, review_count, base_rate_pkr, verified, reliability_score, cancellation_rate, availability_slots)
