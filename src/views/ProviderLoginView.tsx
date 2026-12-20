@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { LogIn, Briefcase, User as UserIcon, Mail, ChevronDown } from 'lucide-react';
 import { useState, FormEvent } from 'react';
 import { loginAsProvider, loginAsUser } from '../lib/profile';
+import { getSession, sendLoginCode, verifyLoginCode } from '../lib/session';
 
 interface ProviderLoginViewProps {
   onLoginSuccess: () => void;
@@ -31,21 +32,55 @@ export function ProviderLoginView({ onLoginSuccess }: ProviderLoginViewProps) {
   const [showDropdown, setShowDropdown] = useState(false);
   const knownProviders = getKnownProviders();
   const [error, setError] = useState('');
+  // Step 1: prove the email with a 6-digit code (Supabase Auth).
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(getSession()?.email || null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState('');
+
+  const handleSendCode = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!userEmail.trim()) return setError('Please enter your email.');
+    setBusy(true);
+    const r = await sendLoginCode(userEmail.trim());
+    setBusy(false);
+    if (r.ok) {
+      setCodeSent(true);
+      setInfo(r.message);
+    } else setError(r.message);
+  };
+
+  const handleVerify = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    const r = await verifyLoginCode(userEmail.trim(), code);
+    setBusy(false);
+    if (r.ok && r.email) {
+      setVerifiedEmail(r.email);
+      setUserEmail(r.email);
+      setInfo('');
+    } else setError(r.message);
+  };
 
   const handleUserLogin = (e: FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!userName.trim() || !userEmail.trim()) {
-      setError('Please enter both your name and email.');
+    if (!verifiedEmail) return setError('Please verify your email first.');
+    if (!userName.trim()) {
+      setError('Please enter your name.');
       return;
     }
-    loginAsUser(userName.trim(), userEmail.trim());
+    loginAsUser(userName.trim(), verifiedEmail);
     onLoginSuccess();
   };
 
   const handleProviderLogin = (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!verifiedEmail) return setError('Please verify your email first.');
     if (!providerIdInput.trim()) {
       setError('Please select or enter a Provider ID.');
       return;
@@ -74,7 +109,29 @@ export function ProviderLoginView({ onLoginSuccess }: ProviderLoginViewProps) {
         </div>
 
         <div className="glass-card rounded-[2rem] p-6 shadow-xl border-t border-l border-white/60">
-          {activeTab === 'user' ? (
+          {!verifiedEmail ? (
+            <form onSubmit={codeSent ? handleVerify : handleSendCode} className="space-y-5">
+              <div className="space-y-2">
+                <label className="block text-xs font-black text-outline uppercase tracking-widest">Email Address <span className="text-error">*</span></label>
+                <div className="relative">
+                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-outline pointer-events-none" />
+                  <input type="email" value={userEmail} disabled={codeSent} onChange={(e) => setUserEmail(e.target.value)} placeholder="Enter your email" className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-outline-variant/30 focus:border-primary bg-surface-container-lowest text-on-surface placeholder:text-outline/50 outline-none transition-colors disabled:opacity-60" />
+                </div>
+              </div>
+              {codeSent && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-black text-outline uppercase tracking-widest">6-digit code</label>
+                  <input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="w-full px-4 py-3 rounded-xl border-2 border-outline-variant/30 focus:border-primary bg-surface-container-lowest text-on-surface tracking-[0.4em] text-center font-black outline-none" />
+                  <button type="button" onClick={() => { setCodeSent(false); setCode(''); setInfo(''); }} className="text-[11px] font-bold text-primary underline">Use a different email or resend</button>
+                </div>
+              )}
+              {info && <p className="text-xs text-secondary font-medium">{info}</p>}
+              {error && <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="bg-error/10 border border-error/30 rounded-xl p-3"><p className="text-xs text-error font-medium">{error}</p></motion.div>}
+              <button type="submit" disabled={busy} className="w-full py-4 bg-primary text-on-primary rounded-xl font-bold text-lg shadow-xl shadow-primary/20 flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50">
+                <Mail className="w-5 h-5" />{busy ? 'Please wait…' : codeSent ? 'Verify Code' : 'Send Login Code'}
+              </button>
+            </form>
+          ) : activeTab === 'user' ? (
             <form onSubmit={handleUserLogin} className="space-y-5">
               <div className="space-y-2">
                 <label className="block text-xs font-black text-outline uppercase tracking-widest">Full Name <span className="text-error">*</span></label>
@@ -87,7 +144,7 @@ export function ProviderLoginView({ onLoginSuccess }: ProviderLoginViewProps) {
                 <label className="block text-xs font-black text-outline uppercase tracking-widest">Email Address <span className="text-error">*</span></label>
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-outline pointer-events-none" />
-                  <input type="email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="Enter your email" className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-outline-variant/30 focus:border-primary bg-surface-container-lowest text-on-surface placeholder:text-outline/50 outline-none transition-colors" />
+                  <input type="email" value={verifiedEmail || ''} readOnly className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-outline-variant/30 bg-surface-container-lowest text-on-surface outline-none opacity-70" />
                 </div>
               </div>
               {error && <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="bg-error/10 border border-error/30 rounded-xl p-3"><p className="text-xs text-error font-medium">{error}</p></motion.div>}

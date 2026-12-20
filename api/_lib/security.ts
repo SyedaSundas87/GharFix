@@ -69,6 +69,11 @@ export function allowApiCall(ip: string): boolean {
   return hit(`api:${ip}`, 60, MINUTE);
 }
 
+/** Login code requests and checks: slows down guessing and email spam. */
+export function allowAuthCall(ip: string): boolean {
+  return hit(`auth:min:${ip}`, 5, MINUTE) && hit(`auth:hour:${ip}`, 30, HOUR);
+}
+
 /** Limits for anything that may spend Gemini quota. */
 export function allowAiCall(ip: string): boolean {
   return hit(`ai:min:${ip}`, 6, MINUTE) && hit(`ai:hour:${ip}`, 30, HOUR);

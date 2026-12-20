@@ -1,4 +1,5 @@
 import { getApiUrl } from './api';
+import { authHeaders } from './session';
 
 export interface AiParseResult {
   service_types: string[];
@@ -16,7 +17,7 @@ export async function aiParse(text: string): Promise<AiParseResult | null> {
   try {
     const res = await fetch(getApiUrl('/api/proxy'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authHeaders(),
       body: JSON.stringify({ endpoint: 'khadmat-parse', raw_message: text }),
     });
     if (!res.ok) return null;

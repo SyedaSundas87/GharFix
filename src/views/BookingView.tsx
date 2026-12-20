@@ -9,6 +9,7 @@ import { saveBookingToStorage } from './BookingsListView';
 import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
+import { authHeaders } from '../lib/session';
 
 export interface BookingPayload {
   action: 'confirm';
@@ -136,7 +137,7 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
 
       const response = await fetch(getApiUrl('/api/proxy'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({
           endpoint: 'khadmat-booking',
           ...enrichedPayload
@@ -207,7 +208,7 @@ export function BookingView({ payload, onBack, onTrack, appLanguage }: BookingVi
     try {
       const res = await fetch(getApiUrl('/api/proxy'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({
           endpoint: 'khadmat-booking',
           action,

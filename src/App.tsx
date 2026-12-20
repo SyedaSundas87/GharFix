@@ -12,6 +12,7 @@ import { ProviderLoginView } from './views/ProviderLoginView';
 import { ProviderDashView } from './views/ProviderDashView';
 import { getUserProfile, hasUserProfile, clearUserProfile } from './lib/profile';
 import type { BookingPayload } from './views/BookingView';
+import { getSession, clearSession, AUTH_REQUIRED_EVENT } from './lib/session';
 
 export type ViewState = 'welcome' | 'login' | 'home' | 'search' | 'booking' | 'bookings' | 'profile' | 'tracking' | 'provider_dash';
 export type AppLanguage = 'english' | 'urdu' | 'roman_urdu';
@@ -80,8 +81,19 @@ export default function App() {
     }
   };
 
+  // Session expired or missing: send the user to the login screen.
+  useEffect(() => {
+    const onAuthRequired = () => {
+      clearUserProfile();
+      setCurrentView('login');
+    };
+    window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+  }, []);
+
   const handleLogout = () => {
     clearUserProfile();
+    clearSession();
     setNavHistory([]);
     setCurrentView('login');
     setMatchData(null);
@@ -90,7 +102,7 @@ export default function App() {
   };
 
   const handleWelcomeGetStarted = () => {
-    if (hasUserProfile()) {
+    if (hasUserProfile() && getSession()) {
       setCurrentView('home');
     } else {
       setCurrentView('login');
@@ -98,7 +110,7 @@ export default function App() {
   };
 
   const handleWelcomeSkip = () => {
-    if (hasUserProfile()) {
+    if (hasUserProfile() && getSession()) {
       setCurrentView('home');
     } else {
       setCurrentView('login');

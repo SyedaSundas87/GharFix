@@ -7,6 +7,7 @@ import {
 import { SavedBooking, updateBookingInStorage } from './BookingsListView';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
+import { authHeaders } from '../lib/session';
 
 interface ProviderCancelSheetProps {
   booking: SavedBooking;
@@ -63,7 +64,7 @@ export function ProviderCancelSheet({ booking, onClose, onSuccess }: ProviderCan
 
       const res = await fetch(getApiUrl('/api/proxy'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify(payload),
       });
 

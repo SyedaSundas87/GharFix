@@ -10,6 +10,7 @@ import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { ProviderCancelSheet } from './ProviderCancelSheet';
 import { getApiUrl } from '../lib/api';
+import { authHeaders } from '../lib/session';
 
 export interface SavedBooking {
   booking_id: string;
@@ -151,7 +152,7 @@ function DisputeSheet({ booking, onClose, onSuccess }: { booking: SavedBooking; 
         user_email: booking.user_email || getUserProfile()?.email || '',
       };
       const res = await fetch(getApiUrl('/api/proxy'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: await authHeaders(),
         body: JSON.stringify({ endpoint: 'khadmat-dispute', ...payload }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -254,7 +255,7 @@ function CancelSheet({ booking, onClose, onSuccess }: { booking: SavedBooking; o
     setLoading('cancel'); setError('');
     try {
       await fetch(getApiUrl('/api/proxy'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: await authHeaders(),
         body: JSON.stringify({
           endpoint: 'khadmat-reschedule',
           action: 'cancel_only',
@@ -281,7 +282,7 @@ function CancelSheet({ booking, onClose, onSuccess }: { booking: SavedBooking; o
       setLoading('reschedule'); setError('');
       try {
         const res = await fetch(getApiUrl('/api/proxy'), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: await authHeaders(),
           body: JSON.stringify({
             endpoint: 'khadmat-reschedule',
             action: 'reschedule',

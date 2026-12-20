@@ -15,7 +15,13 @@ import {
   allowAiCall,
   validatePayload,
   AI_ENDPOINTS,
+  allowAuthCall,
 } from './_lib/security.js';
+import { getAuthUser, isAuthConfigured, sendLoginCode, verifyLoginCode, refreshSession } from './_lib/auth.js';
+import { getBookingById } from './_lib/supabase.js';
+
+// Actions a provider (not the customer) takes on a booking.
+const PROVIDER_ACTIONS = new Set(['provider_cancel']);
 
 
 export default async function handler(req: any, res: any) {
@@ -48,6 +54,43 @@ export default async function handler(req: any, res: any) {
   }
 
   const ip = getClientIp(req);
+
+  // Login endpoints: no session needed, strict per-IP limit.
+  if (endpoint === 'auth-send-code' || endpoint === 'auth-verify-code' || endpoint === 'auth-refresh') {
+    if (!allowAuthCall(ip)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
+    }
+    try {
+      const result =
+        endpoint === 'auth-send-code'
+          ? await sendLoginCode(payload.email)
+          : endpoint === 'auth-verify-code'
+          ? await verifyLoginCode(payload.email, payload.code)
+          : await refreshSession(payload.refresh_token);
+      return res.status(200).json(result);
+    } catch (error) {
+      console.error('[API /api/proxy] auth error:', error);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  }
+
+  // Everything else needs a signed-in user. The verified email replaces any email the app sends.
+  if (isAuthConfigured()) {
+    const user = await getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Please log in again.', code: 'auth_required' });
+    payload.user_email = user.email;
+
+    // Customers can only act on their own bookings.
+    const bookingId = typeof payload.booking_id === 'string' ? payload.booking_id : '';
+    if (bookingId && !PROVIDER_ACTIONS.has(payload.action) && endpoint !== 'khadmat-provider-dashboard') {
+      const booking = await getBookingById(bookingId);
+      if (booking && booking.user_email && booking.user_email.toLowerCase() !== user.email) {
+        return res.status(403).json({ error: 'This booking belongs to another account.' });
+      }
+    }
+  }
+
   if (!allowApiCall(ip) || (AI_ENDPOINTS.has(endpoint) && !allowAiCall(ip))) {
     res.setHeader('Retry-After', '60');
     return res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });

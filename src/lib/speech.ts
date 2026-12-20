@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { getApiUrl } from './api';
 import type { AppLanguage } from '../App';
+import { authHeaders } from './session';
 
 interface UseVoiceInputOptions {
   language?: AppLanguage;
@@ -127,7 +128,7 @@ export function useVoiceInput({ language = 'english', onTranscript, onError }: U
           const cleanMime = actualMime.split(';')[0];
           const res = await fetch(getApiUrl('/api/proxy'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: await authHeaders(),
             body: JSON.stringify({
               endpoint: 'khadmat-transcribe',
               audio_base64: base64,

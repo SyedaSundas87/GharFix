@@ -10,6 +10,7 @@ import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
 import { useVoiceInput } from '../lib/speech';
+import { authHeaders } from '../lib/session';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Stage = 'en_route' | 'arrived' | 'completed' | 'feedback';
@@ -42,7 +43,7 @@ async function callWF5(action: Stage, data: WF5Payload & Record<string, any>) {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await authHeaders(),
       body: JSON.stringify({ endpoint: 'khadmat-quality', action, ...data }),
     });
     

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { AppLanguage } from '../App';
 import { getProviderData, saveProviderData } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
+import { authHeaders } from '../lib/session';
 
 interface ProviderDashViewProps {
   appLanguage: AppLanguage;
@@ -73,7 +74,7 @@ export function ProviderDashView({ appLanguage, providerId }: ProviderDashViewPr
         // Replace with your actual WF8 webhook URL
         const response = await fetch(getApiUrl('/api/proxy'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await authHeaders(),
           body: JSON.stringify({ endpoint: 'khadmat-provider-dashboard', provider_id: providerId }),
         });
 

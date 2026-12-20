@@ -7,6 +7,7 @@ import { AppLanguage } from '../App';
 import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
 import { useVoiceInput } from '../lib/speech';
+import { authHeaders } from '../lib/session';
 
 interface HomeViewProps {
   onServiceTriggered: (data: any) => void;
@@ -208,7 +209,7 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
     try {
       const response = await fetch(getApiUrl('/api/proxy'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({
           endpoint: 'khadmat-intent',
           raw_message: compiledRawMessage,

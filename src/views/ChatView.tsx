@@ -7,6 +7,7 @@ import { getUserProfile } from '../lib/profile';
 import { getApiUrl } from '../lib/api';
 import { aiParse } from '../lib/aiParse';
 import { useVoiceInput } from '../lib/speech';
+import { authHeaders } from '../lib/session';
 
 interface Message {
   id: string;
@@ -249,7 +250,7 @@ export function ChatView({ onServiceTriggered, appLanguage }: ChatViewProps) {
     try {
       const response = await fetch(getApiUrl('/api/proxy'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({
           endpoint: 'khadmat-intent',
           raw_message: message,
