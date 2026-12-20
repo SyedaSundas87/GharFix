@@ -22,9 +22,9 @@ export function isAuthConfigured(): boolean {
   return Boolean(url && anon);
 }
 
-async function authFetch(path: string, body: any): Promise<{ ok: boolean; status: number; json: any }> {
+async function authFetch(path: string, body: any, query = ''): Promise<{ ok: boolean; status: number; json: any }> {
   const { url, anon } = authConfig();
-  const res = await fetch(`${url}/auth/v1/${path}`, {
+  const res = await fetch(`${url}/auth/v1/${path}${query}`, {
     method: 'POST',
     headers: { apikey: anon, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -40,11 +40,21 @@ async function authFetch(path: string, body: any): Promise<{ ok: boolean; status
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,}$/i;
 
-export async function sendLoginCode(email: string) {
+/**
+ * Emails a sign-in link (Supabase's built-in email). Tapping it opens the app at
+ * `redirectTo`, with the session in the URL fragment.
+ */
+export async function sendLoginCode(email: string, redirectTo?: string) {
   const clean = String(email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(clean)) return { status: 'validation_error', message: 'Please enter a valid email address.' };
-  const r = await authFetch('otp', { email: clean, create_user: true });
-  if (r.ok) return { status: 'code_sent', message: `We sent a 6-digit code to ${clean}.` };
+  const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+  const r = await authFetch('otp', { email: clean, create_user: true }, query);
+  if (r.ok) {
+    return {
+      status: 'code_sent',
+      message: `We emailed a sign-in link to ${clean}. Open it on this device to log in.`,
+    };
+  }
   if (r.status === 429) {
     return { status: 'rate_limited', message: 'Too many codes sent. Please wait a few minutes and try again.' };
   }

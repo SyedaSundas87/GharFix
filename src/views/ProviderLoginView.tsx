@@ -110,7 +110,7 @@ export function ProviderLoginView({ onLoginSuccess }: ProviderLoginViewProps) {
 
         <div className="glass-card rounded-[2rem] p-6 shadow-xl border-t border-l border-white/60">
           {!verifiedEmail ? (
-            <form onSubmit={codeSent ? handleVerify : handleSendCode} className="space-y-5">
+            <form onSubmit={handleSendCode} className="space-y-5">
               <div className="space-y-2">
                 <label className="block text-xs font-black text-outline uppercase tracking-widest">Email Address <span className="text-error">*</span></label>
                 <div className="relative">
@@ -119,16 +119,15 @@ export function ProviderLoginView({ onLoginSuccess }: ProviderLoginViewProps) {
                 </div>
               </div>
               {codeSent && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-black text-outline uppercase tracking-widest">6-digit code</label>
-                  <input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="w-full px-4 py-3 rounded-xl border-2 border-outline-variant/30 focus:border-primary bg-surface-container-lowest text-on-surface tracking-[0.4em] text-center font-black outline-none" />
-                  <button type="button" onClick={() => { setCodeSent(false); setCode(''); setInfo(''); }} className="text-[11px] font-bold text-primary underline">Use a different email or resend</button>
+                <div className="space-y-2 text-xs text-on-surface-variant">
+                  <p>Open the email from Supabase and tap <b>Sign in</b>. This page will open logged in.</p>
+                  <button type="button" onClick={() => { setCodeSent(false); setInfo(''); }} className="text-[11px] font-bold text-primary underline">Use a different email or resend</button>
                 </div>
               )}
               {info && <p className="text-xs text-secondary font-medium">{info}</p>}
               {error && <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="bg-error/10 border border-error/30 rounded-xl p-3"><p className="text-xs text-error font-medium">{error}</p></motion.div>}
               <button type="submit" disabled={busy} className="w-full py-4 bg-primary text-on-primary rounded-xl font-bold text-lg shadow-xl shadow-primary/20 flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50">
-                <Mail className="w-5 h-5" />{busy ? 'Please wait…' : codeSent ? 'Verify Code' : 'Send Login Code'}
+                <Mail className="w-5 h-5" />{busy ? 'Please wait…' : codeSent ? 'Send Link Again' : 'Email Me a Sign-in Link'}
               </button>
             </form>
           ) : activeTab === 'user' ? (

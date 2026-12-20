@@ -87,6 +87,27 @@ export async function authHeaders(): Promise<Record<string, string>> {
     : { 'Content-Type': 'application/json' };
 }
 
+/** Reads the session from a sign-in link (#access_token=...) and cleans the URL. */
+function captureSessionFromLink() {
+  if (typeof window === 'undefined' || !window.location.hash.includes('access_token=')) return;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const access = params.get('access_token');
+  const refresh = params.get('refresh_token');
+  if (access && refresh) {
+    let email = '';
+    try {
+      const payload = JSON.parse(atob(access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      email = String(payload.email || '');
+    } catch {
+      /* unreadable token */
+    }
+    const expiresAt = Number(params.get('expires_at')) || Math.floor(Date.now() / 1000) + Number(params.get('expires_in') || 3600);
+    saveSession({ access_token: access, refresh_token: refresh, expires_at: expiresAt, email });
+  }
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+captureSessionFromLink();
+
 // Any API call that comes back 401 sends the user to the login screen.
 if (typeof window !== 'undefined' && !(window as any).__gharfixFetchPatched) {
   (window as any).__gharfixFetchPatched = true;

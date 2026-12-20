@@ -16,6 +16,7 @@ import {
   validatePayload,
   AI_ENDPOINTS,
   allowAuthCall,
+  isAllowedOrigin,
 } from './_lib/security.js';
 import { getAuthUser, isAuthConfigured, sendLoginCode, verifyLoginCode, refreshSession } from './_lib/auth.js';
 import { getBookingById } from './_lib/supabase.js';
@@ -64,7 +65,13 @@ export default async function handler(req: any, res: any) {
     try {
       const result =
         endpoint === 'auth-send-code'
-          ? await sendLoginCode(payload.email)
+          ? await sendLoginCode(
+              payload.email,
+              // Only send links back to our own site or its preview deployments.
+              typeof req.headers?.origin === 'string' && /^https:\/\//.test(req.headers.origin) && isAllowedOrigin(req.headers.origin)
+                ? `${req.headers.origin}/`
+                : 'https://gharfix-eight.vercel.app/'
+            )
           : endpoint === 'auth-verify-code'
           ? await verifyLoginCode(payload.email, payload.code)
           : await refreshSession(payload.refresh_token);
