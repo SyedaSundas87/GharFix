@@ -34,6 +34,8 @@ export interface ProviderCardData {
   badges: string[];
   cta: string;
   availability_slots: string[];
+  /** Date the availability_slots are for (YYYY-MM-DD, Pakistan time). */
+  slot_date?: string;
   tools?: string[];
   certifications?: string[];
   experience_years?: number;
@@ -288,6 +290,7 @@ export function transformMatchData(backendResponse: any): MatchViewData {
     badges: Array.isArray(p.badges) ? p.badges : [],
     cta: 'Select Provider',
     availability_slots: Array.isArray(p.availability_slots) ? p.availability_slots : [],
+    slot_date: typeof p.slot_date === 'string' ? p.slot_date : undefined,
     tools: Array.isArray(p.tools) ? p.tools : undefined,
     certifications: Array.isArray(p.certifications) ? p.certifications : undefined,
     experience_years: typeof p.experience_years === 'number' ? p.experience_years : undefined,

@@ -31,24 +31,27 @@ function ProviderCard({ provider, isSelectedSlot, onSelectSlot, onBook, isTopMat
       reviews: "reviews", score: "Score", startsFrom: "Starts From",
       earliestSlot: "Earliest Slot", trust: "Trust & Quality Scores",
       pickTime: "Pick a Time Slot", book: "Book This Provider",
-      providerIdLabel: "Provider ID",
+      providerIdLabel: "Provider ID", pickFirst: "Pick a time slot first", noSlots: "No open slots this week",
     },
     urdu: {
       reviews: "تبصرے", score: "اسکور", startsFrom: "شروع سے",
       earliestSlot: "سب سے پہلے وقت", trust: "بھروسہ اور معیار",
       pickTime: "وقت کا انتخاب کریں", book: "یہ فراہم کنندہ بک کریں",
-      providerIdLabel: "پرووائیڈر آئی ڈی",
+      providerIdLabel: "پرووائیڈر آئی ڈی", pickFirst: "پہلے وقت منتخب کریں", noSlots: "اس ہفتے کوئی وقت خالی نہیں",
     },
     roman_urdu: {
       reviews: "reviews", score: "Score", startsFrom: "Starts From",
       earliestSlot: "Earliest Slot", trust: "Trust & Quality Scores",
       pickTime: "Pick a Time Slot", book: "Book This Provider",
-      providerIdLabel: "Provider ID",
+      providerIdLabel: "Provider ID", pickFirst: "Pehle time slot chunein", noSlots: "Is hafte koi slot khali nahi",
     },
   }[appLanguage];
 
   const selectedSlot = provider.availability_slots.find(s => isSelectedSlot(s));
-  const canBook = provider.availability_slots.length === 0 || !!selectedSlot;
+  const canBook = provider.availability_slots.length > 0 && !!selectedSlot;
+  const slotDateLabel = provider.slot_date
+    ? new Date(`${provider.slot_date}T00:00:00`).toLocaleDateString('en-PK', { weekday: 'short', day: 'numeric', month: 'short' })
+    : '';
 
   return (
     <div className={`glass-card rounded-[2.5rem] p-6 border-2 bg-white shadow-xl relative overflow-hidden transition-all ${isTopMatch ? 'border-primary/20 hover:border-primary/40' : 'border-outline-variant/10 hover:border-outline-variant/30'}`}>
@@ -260,6 +263,7 @@ function ProviderCard({ provider, isSelectedSlot, onSelectSlot, onBook, isTopMat
           <div className="flex items-center gap-2 mb-3">
             <Clock className="w-3.5 h-3.5 text-secondary" />
             <span className="text-[10px] font-black text-outline uppercase tracking-widest">{translations.pickTime}</span>
+            {slotDateLabel && <span className="text-[10px] font-bold text-secondary">· {slotDateLabel}</span>}
           </div>
           <div className="flex flex-wrap gap-2">
             {provider.availability_slots.map(slot => {
@@ -292,6 +296,11 @@ function ProviderCard({ provider, isSelectedSlot, onSelectSlot, onBook, isTopMat
         {translations.book}
         <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
       </button>
+      {!canBook && (
+        <p className="mt-2 text-center text-[11px] font-bold text-on-surface-variant">
+          {provider.availability_slots.length === 0 ? translations.noSlots : translations.pickFirst}
+        </p>
+      )}
     </div>
   );
 }
@@ -366,7 +375,9 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
       || provider.availability_slots[0]
       || '09:00';
 
-    const today = new Date().toISOString().split('T')[0];
+    // Date the shown slots are for (Pakistan time), as worked out by the server.
+    const pktToday = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const bookingDate = provider.slot_date || data?.booking_date || pktToday;
 
     const allProviders = [
       ...(uiData.top_provider_card ? [uiData.top_provider_card] : []),
@@ -396,7 +407,7 @@ export function MatchView({ data, onBook, appLanguage, onSearchAgain }: MatchVie
       location: uiData.header.location,
       price_pkr: provider.price_from,
       slot,
-      booking_date: today,
+      booking_date: bookingDate,
       user_name: profile?.name || 'Guest User',
       user_email: profile?.email || '',
       alternatives,

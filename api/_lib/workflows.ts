@@ -5,6 +5,9 @@ import {
   buildRegionalFallbackProviders,
   getCapabilitiesForProvider,
   getComplexityRequirements,
+  getCustomerCoords,
+  roadDistanceKm,
+  travelMinutes,
 } from './catalog.js';
 import {
   listProviders,
@@ -162,13 +165,66 @@ async function maybeGetGeminiInsight(
 
 // ─── Provider Scoring & Pricing ───────────────────────────────────────────────
 
-function computeDistanceKm(provider: ProviderRecord, area: string, idx: number): number {
+function computeDistanceKm(provider: ProviderRecord, customer: [number, number] | null, area: string): number {
+  if (customer && Number.isFinite(provider.lat) && Number.isFinite(provider.lng)) {
+    return roadDistanceKm(customer, [provider.lat, provider.lng]);
+  }
+  // No coordinates for the customer's place: same area ~2 km, same city ~6 km.
   const areaNorm = normalizeStr(area);
   const provAreaNorm = normalizeStr(provider.area);
-  if (areaNorm && provAreaNorm && (provAreaNorm.includes(areaNorm) || areaNorm.includes(provAreaNorm))) {
-    return Number((1.2 + (idx % 3) * 0.7).toFixed(1));
-  }
-  return Number((3.8 + (idx % 5) * 1.4).toFixed(1));
+  return areaNorm && provAreaNorm && (provAreaNorm.includes(areaNorm) || areaNorm.includes(provAreaNorm)) ? 2 : 6;
+}
+
+/** Converts "6:00 PM" or "18:00" to "18:00". */
+function toSlot24(slot: string): string {
+  const m = String(slot || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  if (!m) return slot;
+  let h = parseInt(m[1], 10);
+  const period = (m[3] || '').toUpperCase();
+  if (period === 'PM' && h < 12) h += 12;
+  if (period === 'AM' && h === 12) h = 0;
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().split('T')[0];
+}
+
+function pktNowMinutes(): number {
+  const now = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return now.getUTCHours() * 60 + now.getUTCMinutes();
+}
+
+/** A valid YYYY-MM-DD date that is today or later (Pakistan time), else today. */
+function resolveTargetDate(requested: any): string {
+  const today = getTodayDateString();
+  if (typeof requested === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested >= today) return requested;
+  return today;
+}
+
+/** Max km we'll send a provider from outside the customer's city. */
+const NEARBY_RADIUS_KM = 60;
+
+/**
+ * Open slots for a provider on a date: not booked, outside the travel buffer of
+ * other bookings, and (for today) at least an hour from now.
+ */
+async function openSlotsOn(p: ProviderRecord, date: string, travelBufferMins: number): Promise<{ slots: string[]; active: number }> {
+  const bookings = await listBookingsByProviderAndDate(p.id, date);
+  const active = bookings.filter((b) => b.status === 'confirmed' || b.status === 'rescheduled');
+  const booked = new Set(active.map((b) => b.slot));
+  const bookedMins = active.map((b) => slotToMinutes(b.slot));
+  const earliest = date === getTodayDateString() ? pktNowMinutes() + 60 : -1;
+  const slots = (p.availability_slots || []).filter((sl) => {
+    if (booked.has(sl)) return false;
+    const m = slotToMinutes(sl);
+    if (m < earliest) return false;
+    return bookedMins.every((bm) => Math.abs(m - bm) >= travelBufferMins + 45);
+  });
+  if (active.length >= (p.max_daily_capacity || 6)) return { slots: [], active: active.length };
+  return { slots, active: active.length };
 }
 
 function slotToMinutes(slot: string): number {
@@ -193,43 +249,39 @@ async function scoreAndRankProvidersForService(
     preferredSlot?: string | null;
     preferredProviderId?: string | null;
     userEmail?: string | null;
-  }
+  },
+  targetDateInput?: string | null
 ) {
   const allProviders = await listProviders();
   const svcNorm = normalizeStr(serviceType);
   const cityNorm = normalizeStr(city);
   const areaNorm = normalizeStr(area);
+  const customerCoords = getCustomerCoords(city, area);
 
-  // 1. Exact service + city match
-  let matched = allProviders.filter(
-    (p) =>
-      normalizeStr(p.service_type) === svcNorm &&
-      (!cityNorm || normalizeStr(p.city) === cityNorm)
+  const blacklisted = new Set(
+    (
+      await Promise.all(allProviders.map(async (p) => ((await isProviderBlacklisted(p.id)) ? p.id : null)))
+    ).filter(Boolean) as string[]
+  );
+  const forService = allProviders.filter(
+    (p) => normalizeStr(p.service_type) === svcNorm && !blacklisted.has(p.id)
   );
 
-  // 2. If none in that city for this service, synthesize realistic regional pros
-  if (matched.length === 0) {
-    matched = buildRegionalFallbackProviders(serviceType, city || 'Lahore', area || city || 'Central');
-  } else if (matched.length < 3) {
-    const fallback = buildRegionalFallbackProviders(serviceType, city || matched[0].city, area || matched[0].area);
-    const existingNames = new Set(matched.map((m) => m.name));
-    for (const fb of fallback) {
-      if (!existingNames.has(fb.name) && matched.length < 4) {
-        matched.push(fb);
-      }
-    }
+  // 1. Real providers in the customer's city.
+  let matched = forService.filter((p) => !cityNorm || normalizeStr(p.city) === cityNorm);
+
+  // 2. None there: real providers from nearby cities within NEARBY_RADIUS_KM.
+  if (matched.length === 0 && customerCoords) {
+    matched = forService
+      .filter((p) => roadDistanceKm(customerCoords, [p.lat, p.lng]) <= NEARBY_RADIUS_KM)
+      .sort((a, b) => roadDistanceKm(customerCoords, [a.lat, a.lng]) - roadDistanceKm(customerCoords, [b.lat, b.lng]))
+      .slice(0, 4);
   }
 
-  // Filter out blacklisted providers
-  const blacklistChecks = await Promise.all(
-    matched.map(async (p) => ({ provider: p, blocked: await isProviderBlacklisted(p.id) }))
-  );
-  matched = blacklistChecks.filter((c) => !c.blocked).map((c) => c.provider);
-  if (matched.length === 0) {
-    matched = buildRegionalFallbackProviders(serviceType, city || 'Lahore', area || city || 'Central');
-  }
+  // No invented providers: an empty list means "no provider available".
+  if (matched.length === 0) return [];
 
-  const today = getTodayDateString();
+  const today = resolveTargetDate(targetDateInput);
   const surgeActive = isPeakHourPkt();
   const complexityMult = complexity === 'complex' ? 1.35 : complexity === 'intermediate' ? 1.15 : 1.0;
   const complexityReq = getComplexityRequirements(serviceType, complexity);
@@ -261,21 +313,18 @@ async function scoreAndRankProvidersForService(
 
   const scored = await Promise.all(
     matched.map(async (p, idx) => {
-      const bookingsToday = await listBookingsByProviderAndDate(p.id, today);
-      const activeBookingsToday = bookingsToday.filter(
-        (b) => b.status === 'confirmed' || b.status === 'rescheduled'
-      );
-      const bookedSlots = new Set(activeBookingsToday.map((b) => b.slot));
-      const distanceKm = computeDistanceKm(p, area, idx);
+      const distanceKm = computeDistanceKm(p, customerCoords, area);
       const travelBufferMins = computeTravelBufferMins(distanceKm);
 
-      // Filter out directly booked slots AND slots violating travel-time buffer
-      const bookedMins = activeBookingsToday.map((b) => slotToMinutes(b.slot));
-      const openSlots = (p.availability_slots || []).filter((s) => {
-        if (bookedSlots.has(s)) return false;
-        const m = slotToMinutes(s);
-        return bookedMins.every((bm) => Math.abs(m - bm) >= travelBufferMins + 45);
-      });
+      // First date (from the requested one, up to 6 days later) with an open slot.
+      let slotDate = today;
+      let { slots: openSlots, active: activeCount } = await openSlotsOn(p, today, travelBufferMins);
+      const activeOnRequestedDate = activeCount;
+      for (let i = 1; openSlots.length === 0 && i <= 6; i++) {
+        slotDate = addDays(today, i);
+        ({ slots: openSlots } = await openSlotsOn(p, slotDate, travelBufferMins));
+      }
+      const activeBookingsToday = { length: activeOnRequestedDate };
 
       const fallbackCap = getCapabilitiesForProvider(
         serviceType,
@@ -363,7 +412,7 @@ async function scoreAndRankProvidersForService(
 
       const computedScore = Math.min(100, Math.max(0, Math.round(rawScore)));
 
-      const etaMins = Math.max(12, Math.round(distanceKm * 4 + 8));
+      const etaMins = travelMinutes(distanceKm);
 
       const baseRate = p.base_rate_pkr || getBaseRateForService(serviceType);
       const complexityCharge = Math.round(baseRate * (complexityMult - 1));
@@ -433,7 +482,10 @@ async function scoreAndRankProvidersForService(
           ...(distanceKm <= 4 ? ['Nearby'] : []),
           ...(capabilityScore >= 85 ? [`${complexity} Ready`] : []),
         ],
-        availability_slots: openSlots.length > 0 ? openSlots : ['16:00', '18:00'],
+        availability_slots: openSlots,
+        slot_date: slotDate,
+        city: p.city,
+        outside_city: !!cityNorm && normalizeStr(p.city) !== cityNorm,
         _pricing: {
           total_pkr: totalPkr,
           currency: 'PKR',
@@ -486,6 +538,21 @@ async function scoreAndRankProvidersForService(
 
 // ─── WF1 / WF3: Intent & Provider Match Handler ───────────────────────────────
 
+function noProviderResponse(serviceType: string, locationLabel: string, extractedContext: any) {
+  return {
+    status: 'no_provider',
+    service_type: serviceType,
+    location: locationLabel,
+    extracted_context: extractedContext,
+    message: `Sorry, we don't have a verified ${serviceType} in or near ${locationLabel} yet.`,
+    alternatives: [
+      'Try a nearby bigger city',
+      'Try a different service',
+      'Check again later: new providers join every week',
+    ],
+  };
+}
+
 export async function handleIntent(body: any) {
   const rawMessage = body.raw_message || '';
   const serviceTypes: string[] =
@@ -535,7 +602,8 @@ export async function handleIntent(body: any) {
     let subtotal = 0;
 
     for (const svc of serviceTypes) {
-      const ranked = await scoreAndRankProvidersForService(svc, city, area, complexity, aiInsight?.summary, intentPrefs);
+      const ranked = await scoreAndRankProvidersForService(svc, city, area, complexity, aiInsight?.summary, intentPrefs, body.preferred_date);
+      if (ranked.length === 0) return noProviderResponse(svc, locationLabel, extractedContext);
       const top = ranked[0];
       subtotal += top._pricing.total_pkr;
       servicesOut.push({
@@ -552,6 +620,7 @@ export async function handleIntent(body: any) {
     return {
       status: 'success',
       workflow: 'WF3-Pricing',
+      booking_date: resolveTargetDate(body.preferred_date),
       extracted_context: extractedContext,
       services: servicesOut,
       summary: {
@@ -566,7 +635,8 @@ export async function handleIntent(body: any) {
 
   // Single-service response
   const primarySvc = serviceTypes[0];
-  const ranked = await scoreAndRankProvidersForService(primarySvc, city, area, complexity, aiInsight?.summary, intentPrefs);
+  const ranked = await scoreAndRankProvidersForService(primarySvc, city, area, complexity, aiInsight?.summary, intentPrefs, body.preferred_date);
+  if (ranked.length === 0) return noProviderResponse(primarySvc, locationLabel, extractedContext);
   const topMatch = ranked[0];
 
   const antigravityTraces: AntigravityTrace[] = [
@@ -596,6 +666,7 @@ export async function handleIntent(body: any) {
   return {
     status: 'success',
     stage: 'booking_ready',
+    booking_date: resolveTargetDate(body.preferred_date),
     location: locationLabel,
     service_type: primarySvc,
     extracted_context: extractedContext,
@@ -616,7 +687,7 @@ export async function handleBooking(body: any) {
   const serviceType = body.service_type || 'Home Service';
   const location = body.location || 'Pakistan';
   const pricePkr = Number(body.price_pkr) || 1200;
-  const slot = body.slot || '14:00';
+  const slot = toSlot24(body.slot || '14:00');
   const bookingDate = body.booking_date || getTodayDateString();
   const userName = body.user_name || 'Guest User';
   const userEmail = body.user_email || '';
@@ -643,6 +714,21 @@ export async function handleBooking(body: any) {
       entry: row,
       message: `Added to waitlist for ${providerName} at ${formatSlotLabel(slot)} on ${bookingDate}. You will be auto-promoted if a slot opens.`,
     };
+  }
+
+  // Only real providers, real slots, and not in the past (Pakistan time).
+  const providerRecord = await getProviderById(providerId);
+  if (!providerRecord) {
+    return { status: 'validation_error', message: 'This provider is no longer available. Please search again.' };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate) || bookingDate < getTodayDateString()) {
+    return { status: 'validation_error', message: 'Please pick a date from today onwards.' };
+  }
+  if (Array.isArray(providerRecord.availability_slots) && !providerRecord.availability_slots.includes(slot)) {
+    return { status: 'validation_error', message: `${providerName} doesn't work at ${formatSlotLabel(slot)}. Please pick one of the shown slots.` };
+  }
+  if (bookingDate === getTodayDateString() && slotToMinutes(slot) < pktNowMinutes() + 30) {
+    return { status: 'slot_taken', waitlist_available: false, message: `${formatSlotLabel(slot)} today has already passed. Please pick a later slot.` };
   }
 
   // Check real-time slot conflict & travel-time buffer between consecutive slots
@@ -811,7 +897,7 @@ export async function handleReschedule(body: any) {
   const location = body.location || 'Lahore';
   const bookingDate = body.booking_date || getTodayDateString();
   const pricePkr = Number(body.price_pkr) || 1200;
-  const slot = body.slot || '14:00';
+  const slot = toSlot24(body.slot || '14:00');
   const userEmail = body.user_email || '';
 
   if (bookingId) {
@@ -821,10 +907,35 @@ export async function handleReschedule(body: any) {
     });
   }
 
+  // The freed slot goes to the first person on that slot's waitlist, as a real booking.
   const promotedWaitlist =
-    providerId && slot
+    providerId && slot && action !== 'provider_cancel'
       ? await promoteNextWaitlistEntry(providerId, bookingDate, slot)
       : null;
+  let promotedBooking: { booking_id: string; user_name?: string; slot: string; date: string } | null = null;
+  if (promotedWaitlist) {
+    const id = generateId('BK');
+    try {
+      await insertBooking({
+        booking_id: id,
+        provider_id: promotedWaitlist.provider_id,
+        provider_name: promotedWaitlist.provider_name,
+        service_type: promotedWaitlist.service_type,
+        location: promotedWaitlist.location,
+        booking_date: promotedWaitlist.booking_date,
+        slot: promotedWaitlist.slot,
+        slot_label: formatSlotLabel(promotedWaitlist.slot),
+        price_pkr: pricePkr,
+        user_name: promotedWaitlist.user_name,
+        user_email: promotedWaitlist.user_email,
+        status: 'confirmed',
+        tracking_stage: 'confirmed',
+      });
+      promotedBooking = { booking_id: id, user_name: promotedWaitlist.user_name, slot: promotedWaitlist.slot, date: promotedWaitlist.booking_date };
+    } catch (err) {
+      if (!(err instanceof SlotTakenError)) throw err;
+    }
+  }
 
   if (action === 'provider_cancel' && providerId) {
     const prov = await getProviderById(providerId);
@@ -840,19 +951,37 @@ export async function handleReschedule(body: any) {
       status: 'cancelled',
       booking_id: bookingId,
       promoted_waitlist: promotedWaitlist,
+      promoted_booking: promotedBooking,
       message: 'Your booking has been cancelled with no penalty.',
     };
   }
 
-  // Find replacement provider from alternatives or catalog
+  // Find a replacement provider who is really free on that date.
   let alternatives: any[] = Array.isArray(body.alternatives) ? body.alternatives : [];
   if (alternatives.length === 0) {
     const cityPart = location.includes(',') ? location.split(',').pop()!.trim() : location;
-    const ranked = await scoreAndRankProvidersForService(serviceType, cityPart, location, 'intermediate');
+    const areaPart = location.includes(',') ? location.split(',')[0].trim() : '';
+    const ranked = await scoreAndRankProvidersForService(serviceType, cityPart, areaPart, 'intermediate', undefined, undefined, bookingDate);
     alternatives = ranked.filter((p) => p.id !== providerId);
   }
 
-  const nextProvider = alternatives.find((alt) => (alt.id || alt.place_id) !== providerId);
+  let nextProvider: { id: string; name: string } | null = null;
+  let newSlot = slot;
+  for (const alt of alternatives) {
+    const altId = alt.id || alt.place_id;
+    if (!altId || altId === providerId) continue;
+    const rec = await getProviderById(altId);
+    if (!rec || (await isProviderBlacklisted(altId))) continue;
+    const { slots } = await openSlotsOn(rec, bookingDate, computeTravelBufferMins(alt.distance_km ?? 5));
+    if (slots.length === 0) continue;
+    // Same time if free, otherwise the closest free time that day.
+    const want = slotToMinutes(slot);
+    newSlot = slots.includes(slot)
+      ? slot
+      : [...slots].sort((a, b) => Math.abs(slotToMinutes(a) - want) - Math.abs(slotToMinutes(b) - want))[0];
+    nextProvider = { id: altId, name: rec.name };
+    break;
+  }
 
   if (!nextProvider) {
     const refundRow = await insertRefund({
@@ -874,20 +1003,16 @@ export async function handleReschedule(body: any) {
           1,
           'Auto-Reschedule Fallback & Refund',
           `Approved full refund ${refundRow.refund_id} (PKR ${pricePkr})`,
-          'No alternative provider had an open slot; triggered automated full refund.',
+          'No alternative provider had an open slot on that date; triggered automated full refund.',
           { booking_id: bookingId, refund_id: refundRow.refund_id }
         ),
       ],
-      message: 'No alternative provider is currently free for that slot. A full refund/waiver has been approved.',
+      message: `No other provider is free on ${bookingDate}. A full refund/waiver has been approved.`,
     };
   }
 
-  const newProvId = nextProvider.id || nextProvider.place_id;
-  const newProvName = nextProvider.name || 'Verified Pro';
-  const newSlot =
-    Array.isArray(nextProvider.availability_slots) && nextProvider.availability_slots.includes(slot)
-      ? slot
-      : nextProvider.availability_slots?.[0] || slot;
+  const newProvId = nextProvider.id;
+  const newProvName = nextProvider.name;
   const newSlotLabel = formatSlotLabel(newSlot);
   const newBookingId = generateId('BK');
 
@@ -938,6 +1063,7 @@ export async function handleReschedule(body: any) {
     status: 'rescheduled',
     new_provider_name: newProvName,
     promoted_waitlist: promotedWaitlist,
+    promoted_booking: promotedBooking,
     new_booking: {
       booking_id: newBookingId,
       provider: newProvName,

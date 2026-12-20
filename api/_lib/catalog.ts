@@ -893,3 +893,70 @@ export function buildRegionalFallbackProviders(
     },
   ];
 }
+
+// ─── Coordinates for free distance calculation ───────────────────────────────
+// Approximate centre points. Distance = straight-line (haversine) km x road factor.
+
+export const AREA_COORDS: Record<string, [number, number]> = {
+  // Lahore
+  'Johar Town': [31.4697, 74.2728], 'Model Town': [31.4805, 74.3239], 'DHA Lahore': [31.4697, 74.4078],
+  'Bahria Town Lahore': [31.3676, 74.1856], 'Gulshan-e-Ravi': [31.5471, 74.2836], 'Iqbal Town': [31.5106, 74.2867],
+  'Faisal Town': [31.4783, 74.3045], 'Wapda Town': [31.4317, 74.2647], Township: [31.4512, 74.3089],
+  'Cantt Lahore': [31.5167, 74.3833], 'Allama Iqbal Town': [31.5106, 74.2867], 'Askari Lahore': [31.5137, 74.3862],
+  'Thokar Niaz Baig': [31.4719, 74.2422], 'Mall Road Lahore': [31.5627, 74.3196], Anarkali: [31.5686, 74.3112],
+  'Saddar Lahore': [31.5333, 74.3833], Gulberg: [31.5204, 74.3487], 'Cavalry Ground': [31.4996, 74.3653],
+  'Garden Town': [31.5011, 74.3213], Shadman: [31.5395, 74.3302],
+  // Karachi
+  Clifton: [24.8138, 67.0299], 'DHA Karachi': [24.7937, 67.0657], 'Bahria Town Karachi': [25.0101, 67.3145],
+  PECHS: [24.8719, 67.0626], 'Gulshan-e-Iqbal': [24.9204, 67.0932], 'North Nazimabad': [24.94, 67.0347],
+  Nazimabad: [24.9137, 67.0322], Korangi: [24.8305, 67.1314], Landhi: [24.849, 67.2096], Malir: [24.8944, 67.2097],
+  'Saddar Karachi': [24.8556, 67.0275], 'Orangi Town': [24.9502, 66.9971], Liaquatabad: [24.9036, 67.0426],
+  'Federal B Area': [24.9333, 67.0761], 'Surjani Town': [25.0322, 67.0597], 'Scheme 33': [24.9536, 67.1342],
+  'Gulistan-e-Jauhar': [24.9131, 67.1327],
+  // Islamabad
+  'F-6': [33.7294, 73.0758], 'F-7': [33.7215, 73.0533], 'F-8': [33.7105, 73.0371], 'F-10': [33.6948, 73.0128],
+  'F-11': [33.6847, 72.9864], 'G-9': [33.6914, 73.0283], 'G-10': [33.6782, 73.0136], 'G-11': [33.6682, 72.9970],
+  'G-13': [33.6452, 72.9667], 'G-14': [33.6312, 72.9520], 'E-7': [33.7317, 73.0436], 'I-8': [33.6680, 73.0773],
+  'I-10': [33.6505, 73.0400], 'Blue Area': [33.7104, 73.0581], 'Bahria Town Islamabad': [33.5340, 73.1203],
+  'DHA Islamabad': [33.5300, 73.1500], 'Bani Gala': [33.7135, 73.1586], PWD: [33.5727, 73.1450],
+  'Soan Garden': [33.5810, 73.1360], 'Bhara Kahu': [33.7380, 73.1800], Tarnol: [33.6510, 72.9030],
+  'Chak Shahzad': [33.6560, 73.1520], 'Ghauri Town': [33.6290, 73.1170],
+  // Rawalpindi
+  'Saddar Rawalpindi': [33.5973, 73.0479], 'Cantt Rawalpindi': [33.5900, 73.0550],
+  'Bahria Town Rawalpindi': [33.5245, 73.0937], 'DHA Rawalpindi': [33.5280, 73.1300],
+  'Satellite Town': [33.6290, 73.0670], 'Chakri Road': [33.5880, 72.9900], 'Adiala Road': [33.5470, 73.0310],
+  Rawat: [33.4950, 73.1960],
+  // Others
+  'Peoples Colony': [31.4106, 73.1101], 'Ghulam Muhammad Abad': [31.4440, 73.0570], 'Jinnah Colony': [31.4180, 73.0820],
+  'Susan Road': [31.4080, 73.1080], 'Satiana Road': [31.3920, 73.0960],
+  'Cantt Multan': [30.1900, 71.4400], 'Shah Rukn-e-Alam': [30.1750, 71.4900], 'Gulgasht Colony': [30.2120, 71.4870],
+  'DHA Multan': [30.2600, 71.5300],
+  'Model Town Gujranwala': [32.1600, 74.1900], 'Peoples Colony Gujranwala': [32.1700, 74.1700],
+  Hayatabad: [33.9930, 71.4400], 'University Town': [34.0050, 71.4900], 'Cantt Peshawar': [34.0050, 71.5500],
+  'Saddar Peshawar': [34.0010, 71.5420],
+  'Satellite Town Quetta': [30.2000, 67.0100], 'Cantt Quetta': [30.2100, 66.9900], 'Jinnah Town': [30.2200, 67.0000],
+  Latifabad: [25.3700, 68.3900], Qasimabad: [25.4000, 68.3300],
+};
+
+/** Customer's approximate location from their area, or their city centre. */
+export function getCustomerCoords(city: string, area: string): [number, number] | null {
+  if (area && AREA_COORDS[area]) return AREA_COORDS[area];
+  const c = CITY_COORDS[(city || '').toLowerCase().replace(/_/g, ' ').trim()];
+  return c ? [c.lat, c.lng] : null;
+}
+
+/** Road distance estimate in km: straight-line distance x 1.3 for city roads. */
+export function roadDistanceKm(a: [number, number], b: [number, number]): number {
+  const R = 6371;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+  const straight = 2 * R * Math.asin(Math.sqrt(h));
+  return Number((straight * 1.3).toFixed(1));
+}
+
+/** Travel time in minutes at ~25 km/h average city speed, plus 8 minutes to get going. */
+export function travelMinutes(km: number): number {
+  return Math.max(10, Math.round((km / 25) * 60 + 8));
+}

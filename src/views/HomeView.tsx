@@ -247,6 +247,14 @@ export function HomeView({ onServiceTriggered, appLanguage }: HomeViewProps) {
         }
       }
 
+      if (data && data.status === 'no_provider') {
+        // No real provider in or near that place: say so and ask for another city.
+        setIntent((prev: any) => ({ ...prev, city: null, area: null }));
+        data = {
+          status: 'clarification_needed',
+          clarification_question: `${data.message} ${(data.alternatives || []).join(' · ')}. Which other city should I search?`,
+        };
+      }
       if (data && data.status === 'clarification_needed') {
         const lang = (finalIntent.detectedLanguage as keyof typeof i18nResponses) || 'english';
         const responses = i18nResponses[lang];
